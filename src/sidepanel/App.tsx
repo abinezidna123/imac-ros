@@ -1,4 +1,4 @@
-import { Code2, Database, Play, Radio, Settings } from 'lucide-react';
+import { Code2, Database, Play, Radio, Settings, Store } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MacroRunner } from '../engine';
 import { DEFAULT_SETTINGS } from '../shared/constants';
@@ -43,9 +43,16 @@ import { Header } from './components/Header';
 import { PlayTab } from './components/PlayTab';
 import { RecordTab } from './components/RecordTab';
 import { SettingsTab } from './components/SettingsTab';
+import { MarketplaceTab } from './components/marketplace/MarketplaceTab';
 import { ensureIimExtension } from './utils/iim-highlight';
 
-type SidePanelTab = 'play' | 'record' | 'edit' | 'data' | 'settings';
+type SidePanelTab =
+  | 'play'
+  | 'record'
+  | 'edit'
+  | 'data'
+  | 'settings'
+  | 'marketplace';
 
 const INITIAL_PROGRESS: PlaybackProgress = {
   status: 'idle',
@@ -63,6 +70,7 @@ const TABS: Array<{ id: SidePanelTab; label: string; Icon: typeof Play }> = [
   { id: 'edit', label: 'Edit', Icon: Code2 },
   { id: 'data', label: 'Data', Icon: Database },
   { id: 'settings', label: 'Settings', Icon: Settings },
+  { id: 'marketplace', label: 'Market', Icon: Store },
 ];
 
 export function App() {
@@ -474,6 +482,23 @@ export function App() {
     setExtractRecords([]);
   }, []);
 
+  const handleExportMarketplaceMacro = useCallback(
+    async (name: string, content: string) => {
+      const myMacrosFolder =
+        folders.find((f) => f.id === 'folder-my-macros') ??
+        folders.find((f) => f.name.toLowerCase() === 'my macros') ??
+        folders[0];
+      let folderId = myMacrosFolder?.id;
+      if (!folderId) {
+        const createdFolder = await createFolder('My Macros');
+        setFolders((prev) => [...prev, createdFolder]);
+        folderId = createdFolder.id;
+      }
+      await handleCreateMacro(name, folderId, content);
+    },
+    [folders, handleCreateMacro],
+  );
+
   return (
     <div className="flex h-screen w-full flex-col overflow-x-hidden bg-slate-50 text-slate-900 dark:bg-zinc-950 dark:text-zinc-100">
       <Header
@@ -488,7 +513,7 @@ export function App() {
       <nav
         role="tablist"
         aria-label="iMacRos sections"
-        className="grid shrink-0 grid-cols-5 border-b border-slate-200 bg-white dark:border-zinc-800 dark:bg-zinc-900"
+        className="grid shrink-0 grid-cols-6 border-b border-slate-200 bg-white dark:border-zinc-800 dark:bg-zinc-900"
       >
         {TABS.map(({ id, label, Icon }) => {
           const isActive = activeTab === id;
@@ -508,13 +533,13 @@ export function App() {
               aria-selected={isActive}
               aria-controls={`panel-${id}`}
               onClick={() => setActiveTab(id)}
-              className={`relative flex h-10 min-w-0 items-center justify-center gap-1 border-b-2 px-1 text-[11px] font-medium transition-colors ${
+              className={`relative flex h-10 min-w-0 items-center justify-center gap-0.5 border-b-2 px-0.5 text-[10px] font-medium transition-colors sm:gap-1 sm:px-1 sm:text-[11px] ${
                 isActive
                   ? 'border-indigo-600 text-indigo-700 dark:border-indigo-400 dark:text-indigo-300'
                   : 'border-transparent text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:text-zinc-400 dark:hover:bg-zinc-800/60 dark:hover:text-zinc-100'
               }`}
             >
-              <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <Icon className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
               <span className="truncate">{label}</span>
               {showDot && (
                 <span
@@ -641,6 +666,8 @@ export function App() {
             onDeleteDatasource={handleDeleteDatasource}
             onClearExtracts={handleClearExtracts}
           />
+        ) : activeTab === 'marketplace' ? (
+          <MarketplaceTab onExportIimMacro={handleExportMarketplaceMacro} />
         ) : (
           <SettingsTab
             settings={settings}
