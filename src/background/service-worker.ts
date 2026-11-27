@@ -1,3 +1,4 @@
+import type { FbMarketplaceContentResponse } from '../shared/fb-marketplace';
 import type {
   DomCommandResponse,
   RecordedCommandPayload,
@@ -300,6 +301,28 @@ export function createBackgroundController(): BackgroundController {
             return {
               ok: false,
               error: 'Content script did not return a DOM command response.',
+            };
+          }
+          return { ok: true, data: response };
+        }
+
+        case 'EXEC_FB_MARKETPLACE': {
+          const tab = await resolveTargetTab(message.tabId);
+          const tabId = tab.id!;
+          await ensureContentScript(tabId, tab);
+          const response = (await chrome.tabs.sendMessage(
+            tabId,
+            {
+              type: 'EXEC_FB_MARKETPLACE',
+              action: message.action,
+            },
+            { frameId: 0 },
+          )) as FbMarketplaceContentResponse | undefined;
+
+          if (!response) {
+            return {
+              ok: false,
+              error: 'Content script did not return a Facebook Marketplace response.',
             };
           }
           return { ok: true, data: response };

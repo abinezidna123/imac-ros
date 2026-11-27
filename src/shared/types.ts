@@ -1,3 +1,5 @@
+import type { FbMarketplaceContentAction } from './fb-marketplace';
+
 export type IimCommandType =
   | 'VERSION'
   | 'TAB'
@@ -214,6 +216,7 @@ export type RuntimeMessage =
   | { type: 'NAV_REFRESH'; timeoutPageSec?: number; tabId?: number }
   | { type: 'NAV_BACK'; timeoutPageSec?: number; tabId?: number }
   | { type: 'EXEC_DOM_COMMAND'; command: DomCommandRequest; tabId?: number; frameId?: number }
+  | { type: 'EXEC_FB_MARKETPLACE'; action: FbMarketplaceContentAction; tabId?: number }
   | { type: 'CAPTURE_SCREENSHOT'; format?: 'png' | 'jpeg' }
   | {
       type: 'SAVE_DOWNLOAD';

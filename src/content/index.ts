@@ -1,14 +1,20 @@
 import type {
+  FbMarketplaceContentAction,
+  FbMarketplaceContentResponse,
+} from '../shared/fb-marketplace';
+import type {
   DomCommandRequest,
   DomCommandResponse,
   RuntimeResponse,
 } from '../shared/types';
 import { DomExecutor } from './dom-executor';
+import { executeFbMarketplaceAction } from './fb-marketplace';
 import { DomRecorder } from './recorder';
 
 export type ContentInboundMessage =
   | { type: 'PING' }
   | { type: 'EXEC_DOM_COMMAND'; command: DomCommandRequest }
+  | { type: 'EXEC_FB_MARKETPLACE'; action: FbMarketplaceContentAction }
   | { type: 'START_RECORDING'; mode: 'TAG' | 'EVENT'; tabId?: number }
   | { type: 'STOP_RECORDING'; tabId?: number };
 
@@ -19,7 +25,9 @@ export function createContentMessageHandler(
   return (
     message: ContentInboundMessage,
     _sender: chrome.runtime.MessageSender,
-    sendResponse: (response: DomCommandResponse | RuntimeResponse) => void,
+    sendResponse: (
+      response: DomCommandResponse | FbMarketplaceContentResponse | RuntimeResponse,
+    ) => void,
   ): boolean => {
     if (!message || typeof message !== 'object') {
       return false;
@@ -34,6 +42,20 @@ export function createContentMessageHandler(
       case 'EXEC_DOM_COMMAND': {
         void executor
           .execute(message.command)
+          .then((result) => {
+            sendResponse(result);
+          })
+          .catch((error: unknown) => {
+            sendResponse({
+              ok: false,
+              error: error instanceof Error ? error.message : String(error),
+            });
+          });
+        return true;
+      }
+
+      case 'EXEC_FB_MARKETPLACE': {
+        void executeFbMarketplaceAction(message.action)
           .then((result) => {
             sendResponse(result);
           })
