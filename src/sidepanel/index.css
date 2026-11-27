@@ -1,1 +1,92 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    color-scheme: light;
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace;
+  }
+
+  .dark {
+    color-scheme: dark;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    overflow-x: hidden;
+    font-family: var(--font-sans);
+  }
+
+  code,
+  pre,
+  textarea.font-mono,
+  .font-mono {
+    font-family: var(--font-mono);
+  }
+
+  button:not(:disabled),
+  a[href],
+  select:not(:disabled),
+  summary,
+  label[for],
+  [role="tab"]:not([aria-disabled="true"]),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="switch"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  select:disabled,
+  input:disabled,
+  textarea:disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+
+  *:focus-visible {
+    outline: 2px solid #4f46e5;
+    outline-offset: 1px;
+  }
+
+  .dark *:focus-visible {
+    outline-color: #818cf8;
+  }
+}
+
+.sp-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(100, 116, 139, 0.35) transparent;
+}
+
+.sp-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.sp-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(100, 116, 139, 0.35);
+  border-radius: 9999px;
+}
+
+.dark .sp-scroll {
+  scrollbar-color: rgba(161, 161, 170, 0.3) transparent;
+}
+
+.dark .sp-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(161, 161, 170, 0.3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
