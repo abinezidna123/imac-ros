@@ -2,12 +2,80 @@ import type {
   FbMarketplaceContentAction,
   FbMarketplaceContentResponse,
 } from '../../shared/fb-marketplace';
+import {
+  dataUrlToFile,
+  fillMarketplaceCreateForm,
+  uploadMarketplacePhotos,
+} from './dom-poster';
+import {
+  findListingCards,
+  parseListingCard,
+  runBulkRenewOrRelist,
+  runSingleListingUpdate,
+  scanSellingListings,
+} from './dom-updater';
+import { checkFbMarketplacePageGuard, type GuardLocation } from './guard';
+
+export * from './locators';
+export {
+  checkFbMarketplacePageGuard,
+  type GuardLocation,
+  dataUrlToFile,
+  uploadMarketplacePhotos,
+  fillMarketplaceCreateForm,
+  findListingCards,
+  parseListingCard,
+  scanSellingListings,
+  runBulkRenewOrRelist,
+  runSingleListingUpdate,
+};
 
 export async function executeFbMarketplaceAction(
   action: FbMarketplaceContentAction,
+  doc: Document = document,
+  loc: GuardLocation = doc.defaultView?.location ?? window.location,
 ): Promise<FbMarketplaceContentResponse> {
-  return {
-    ok: false,
-    error: `Facebook Marketplace content handler "${action.kind}" is not implemented yet.`,
-  };
+  try {
+    switch (action.kind) {
+      case 'CHECK_PAGE_GUARD': {
+        const guard = checkFbMarketplacePageGuard(doc, loc);
+        return { ok: true, guard };
+      }
+
+      case 'UPLOAD_PHOTOS': {
+        return await uploadMarketplacePhotos(action.photos, doc);
+      }
+
+      case 'FILL_CREATE_FORM': {
+        return await fillMarketplaceCreateForm(action, doc);
+      }
+
+      case 'SCAN_SELLING_LISTINGS': {
+        return await scanSellingListings(action, doc);
+      }
+
+      case 'RENEW_OR_RELIST_LISTINGS': {
+        return await runBulkRenewOrRelist(action, doc);
+      }
+
+      case 'UPDATE_SINGLE_LISTING': {
+        return await runSingleListingUpdate(action, doc);
+      }
+
+      default: {
+        const unhandled: never = action;
+        return {
+          ok: false,
+          error: `Unsupported Facebook Marketplace action: ${String(
+            (unhandled as { kind?: unknown })?.kind ?? 'unknown',
+          )}`,
+        };
+      }
+    }
+  } catch (error: unknown) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
 }

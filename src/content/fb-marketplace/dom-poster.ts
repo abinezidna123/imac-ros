@@ -1,0 +1,473 @@
+import type {
+  FbMarketplaceContentAction,
+  FbMarketplaceContentResponse,
+  FbPhotoPayload,
+} from '../../shared/fb-marketplace';
+import { getWindowForDoc, performMouseClick } from '../dom-actions';
+import { highlightElement, isOverlayElement } from '../highlight';
+import {
+  ACTION_LABELS,
+  AVAILABILITY_LABELS,
+  CONDITION_LABELS,
+  FIELD_LABELS,
+  findButtonOrMenuItemByLabels,
+  findComboboxByLabels,
+  findFieldByLabels,
+  isElementEnabled,
+  isElementVisible,
+  normalizeLabel,
+  prioritizeLabels,
+  scoreLabelMatch,
+  selectSemanticOption,
+  setReactTextValue,
+  sleepJitter,
+} from './locators';
+
+export type FillCreateFormAction = Extract<
+  FbMarketplaceContentAction,
+  { kind: 'FILL_CREATE_FORM' }
+>;
+
+function createFallbackFileList(files: File[]): FileList {
+  const list: Record<string | number | symbol, unknown> = {
+    length: files.length,
+    item(index: number): File | null {
+      return files[index] ?? null;
+    },
+    [Symbol.iterator](): IterableIterator<File> {
+      return files[Symbol.iterator]();
+    },
+  };
+  files.forEach((file, index) => {
+    list[index] = file;
+  });
+  return list as unknown as FileList;
+}
+
+export function dataUrlToFile(payload: FbPhotoPayload): File {
+  const match = /^data:([^;,]+)?(;base64)?,([\s\S]*)$/i.exec(
+    payload.dataUrl.trim(),
+  );
+  if (!match) {
+    throw new Error(`Invalid photo dataUrl for "${payload.name}".`);
+  }
+
+  const parsedMime = match[1]?.trim() || '';
+  const isBase64 = Boolean(match[2]);
+  const rawBody = match[3] ?? '';
+  const mimeType =
+    payload.mimeType?.trim() || parsedMime || 'application/octet-stream';
+
+  let bytes: Uint8Array<ArrayBuffer>;
+  if (isBase64) {
+    const cleaned = rawBody.replace(/\s+/g, '');
+    const binary = atob(cleaned);
+    const buffer = new ArrayBuffer(binary.length);
+    bytes = new Uint8Array(buffer);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+  } else {
+    const decoded = decodeURIComponent(rawBody);
+    const encoded = new TextEncoder().encode(decoded);
+    const buffer = new ArrayBuffer(encoded.byteLength);
+    bytes = new Uint8Array(buffer);
+    bytes.set(encoded);
+  }
+
+  return new File([bytes], payload.name, { type: mimeType });
+}
+
+function findPhotoFileInput(doc: Document): HTMLInputElement | null {
+  const allFileInputs = Array.from(
+    doc.querySelectorAll<HTMLInputElement>('input[type="file"]'),
+  ).filter((input) => !isOverlayElement(input) && !input.disabled);
+
+  const imageInput = allFileInputs.find((input) =>
+    (input.getAttribute('accept') || '').toLowerCase().includes('image'),
+  );
+  return imageInput ?? allFileInputs[0] ?? null;
+}
+
+export async function uploadMarketplacePhotos(
+  photos: FbPhotoPayload[],
+  doc: Document = document,
+): Promise<FbMarketplaceContentResponse> {
+  if (photos.length === 0) {
+    return { ok: true, uploadedCount: 0 };
+  }
+
+  const fileInput = findPhotoFileInput(doc);
+  if (!fileInput) {
+    return {
+      ok: false,
+      error: 'Input unggah foto (input[type="file"]) tidak ditemukan di halaman.',
+    };
+  }
+
+  const files = photos.map((photo) => dataUrlToFile(photo));
+  const win = getWindowForDoc(doc);
+  const WinDataTransfer = win.DataTransfer ?? globalThis.DataTransfer;
+
+  let attached = false;
+  if (typeof WinDataTransfer === 'function') {
+    try {
+      const dt = new WinDataTransfer();
+      for (const file of files) {
+        dt.items.add(file);
+      }
+      try {
+        fileInput.files = dt.files;
+      } catch {
+        Object.defineProperty(fileInput, 'files', {
+          configurable: true,
+          value: dt.files,
+        });
+      }
+      attached = true;
+    } catch {
+      attached = false;
+    }
+  }
+
+  if (!attached) {
+    Object.defineProperty(fileInput, 'files', {
+      configurable: true,
+      value: createFallbackFileList(files),
+    });
+  }
+
+  const WinEvent = win.Event ?? Event;
+  fileInput.dispatchEvent(new WinEvent('input', { bubbles: true, cancelable: true }));
+  fileInput.dispatchEvent(new WinEvent('change', { bubbles: true, cancelable: true }));
+  highlightElement(fileInput, 'replay', 500);
+
+  return {
+    ok: true,
+    uploadedCount: files.length,
+  };
+}
+
+function dispatchEnterKey(el: HTMLElement): void {
+  const doc = el.ownerDocument ?? document;
+  const win = getWindowForDoc(doc);
+  const WinKeyboardEvent = win.KeyboardEvent ?? KeyboardEvent;
+
+  if (typeof el.focus === 'function') {
+    try {
+      el.focus();
+    } catch {
+      // Ignore focus errors.
+    }
+  }
+
+  const keyInit: KeyboardEventInit = {
+    key: 'Enter',
+    code: 'Enter',
+    keyCode: 13,
+    which: 13,
+    bubbles: true,
+    cancelable: true,
+  };
+  el.dispatchEvent(new WinKeyboardEvent('keydown', keyInit));
+  el.dispatchEvent(new WinKeyboardEvent('keypress', keyInit));
+  el.dispatchEvent(new WinKeyboardEvent('keyup', keyInit));
+}
+
+function findAutocompleteOptions(
+  doc: Document,
+  inputEl: HTMLElement,
+): HTMLElement[] {
+  const controlledId =
+    inputEl.getAttribute('aria-controls') || inputEl.getAttribute('aria-owns');
+  const root: Document | Element =
+    (controlledId ? doc.getElementById(controlledId) : null) ?? doc;
+
+  const optionSelector =
+    '[role="option"], [role="listbox"] [role="menuitem"], [role="listbox"] li';
+  return Array.from(root.querySelectorAll<HTMLElement>(optionSelector)).filter(
+    (node) => isElementVisible(node) && isElementEnabled(node),
+  );
+}
+
+async function selectLocationAutocomplete(
+  doc: Document,
+  locationEl: HTMLElement,
+  locationValue: string,
+  previouslyVisible: Set<Element>,
+  delayMs: number,
+): Promise<void> {
+  const deadline = delayMs > 0 ? Date.now() + Math.min(delayMs, 350) : 0;
+
+  const pickCandidate = (): HTMLElement | null => {
+    const allOptions = findAutocompleteOptions(doc, locationEl);
+    const controlledId =
+      locationEl.getAttribute('aria-controls') ||
+      locationEl.getAttribute('aria-owns');
+
+    const freshOptions = controlledId
+      ? allOptions
+      : allOptions.filter((opt) => !previouslyVisible.has(opt));
+
+    const candidates = freshOptions.length > 0 ? freshOptions : [];
+    if (candidates.length === 0) {
+      const matchingExisting = allOptions.find(
+        (opt) =>
+          scoreLabelMatch(
+            [opt.getAttribute('aria-label') ?? '', opt.textContent ?? ''],
+            [locationValue],
+          ) > 0,
+      );
+      return matchingExisting ?? null;
+    }
+
+    const bestMatch = candidates.find(
+      (opt) =>
+        scoreLabelMatch(
+          [opt.getAttribute('aria-label') ?? '', opt.textContent ?? ''],
+          [locationValue],
+        ) > 0,
+    );
+    return bestMatch ?? candidates[0] ?? null;
+  };
+
+  let option = pickCandidate();
+  if (!option) {
+    await Promise.resolve();
+    option = pickCandidate();
+  }
+  while (!option && delayMs > 0 && Date.now() < deadline) {
+    await sleepJitter(30, 50);
+    option = pickCandidate();
+  }
+
+  if (option) {
+    highlightElement(option, 'replay', 400);
+    performMouseClick(option);
+  }
+}
+
+export async function fillMarketplaceCreateForm(
+  action: FillCreateFormAction,
+  doc: Document = document,
+): Promise<FbMarketplaceContentResponse> {
+  const { draft, dryRun, minDelayMs, maxDelayMs, languageHint } = action;
+  const pace = (): Promise<void> => sleepJitter(minDelayMs, maxDelayMs);
+  const optionDelay = maxDelayMs > 0 ? Math.min(maxDelayMs, 400) : 0;
+
+  const titleEl = findFieldByLabels(
+    doc,
+    prioritizeLabels(FIELD_LABELS.title, languageHint),
+  );
+  if (!titleEl) {
+    return {
+      ok: false,
+      error: 'Kolom Judul/Title tidak ditemukan di form Marketplace.',
+    };
+  }
+  highlightElement(titleEl, 'replay', 450);
+  setReactTextValue(titleEl, draft.title);
+  await pace();
+
+  const priceEl = findFieldByLabels(
+    doc,
+    prioritizeLabels(FIELD_LABELS.price, languageHint),
+  );
+  if (!priceEl) {
+    return {
+      ok: false,
+      error: 'Kolom Harga/Price tidak ditemukan di form Marketplace.',
+    };
+  }
+  const cleanPrice = draft.price.replace(/[^\d]/g, '') || draft.price.trim();
+  highlightElement(priceEl, 'replay', 450);
+  setReactTextValue(priceEl, cleanPrice);
+  await pace();
+
+  if (draft.category.trim()) {
+    const categoryLabels = prioritizeLabels(FIELD_LABELS.category, languageHint);
+    const categoryCombo = findComboboxByLabels(doc, categoryLabels);
+    if (categoryCombo) {
+      const selected = await selectSemanticOption(
+        doc,
+        categoryCombo,
+        [draft.category],
+        optionDelay,
+      );
+      if (
+        !selected &&
+        (categoryCombo.tagName.toUpperCase() === 'INPUT' ||
+          categoryCombo.getAttribute('role') === 'textbox')
+      ) {
+        setReactTextValue(categoryCombo, draft.category);
+      }
+      await pace();
+    } else {
+      const categoryField = findFieldByLabels(doc, categoryLabels);
+      if (categoryField) {
+        highlightElement(categoryField, 'replay', 450);
+        setReactTextValue(categoryField, draft.category);
+        await pace();
+      }
+    }
+  }
+
+  const conditionLabels = prioritizeLabels(FIELD_LABELS.condition, languageHint);
+  const conditionTargetLabels = prioritizeLabels(
+    CONDITION_LABELS[draft.condition],
+    languageHint,
+  );
+  const conditionCombo = findComboboxByLabels(doc, conditionLabels);
+  if (conditionCombo) {
+    await selectSemanticOption(
+      doc,
+      conditionCombo,
+      conditionTargetLabels,
+      optionDelay,
+    );
+    await pace();
+  } else {
+    const conditionField = findFieldByLabels(doc, conditionLabels);
+    if (conditionField) {
+      highlightElement(conditionField, 'replay', 450);
+      setReactTextValue(conditionField, conditionTargetLabels[0] ?? draft.condition);
+      await pace();
+    }
+  }
+
+  if (draft.description.trim()) {
+    const descriptionEl = findFieldByLabels(
+      doc,
+      prioritizeLabels(FIELD_LABELS.description, languageHint),
+    );
+    if (descriptionEl) {
+      highlightElement(descriptionEl, 'replay', 450);
+      setReactTextValue(descriptionEl, draft.description);
+      await pace();
+    }
+  }
+
+  const availabilityEl = findComboboxByLabels(
+    doc,
+    prioritizeLabels(FIELD_LABELS.availability, languageHint),
+  );
+  if (availabilityEl) {
+    const availTargets = prioritizeLabels(
+      AVAILABILITY_LABELS[draft.availability],
+      languageHint,
+    );
+    await selectSemanticOption(doc, availabilityEl, availTargets, optionDelay);
+    await pace();
+  }
+
+  if (draft.tags.length > 0) {
+    const tagsEl = findFieldByLabels(
+      doc,
+      prioritizeLabels(FIELD_LABELS.tags, languageHint),
+    );
+    if (tagsEl) {
+      for (const rawTag of draft.tags) {
+        const tag = rawTag.trim();
+        if (!tag) {
+          continue;
+        }
+        highlightElement(tagsEl, 'replay', 350);
+        setReactTextValue(tagsEl, tag);
+        dispatchEnterKey(tagsEl);
+        await pace();
+      }
+    }
+  }
+
+  if (draft.sku && draft.sku.trim()) {
+    const skuEl = findFieldByLabels(doc, FIELD_LABELS.sku);
+    if (skuEl) {
+      highlightElement(skuEl, 'replay', 400);
+      setReactTextValue(skuEl, draft.sku.trim());
+      await pace();
+    }
+  }
+
+  if (draft.location.trim()) {
+    const locationEl = findFieldByLabels(
+      doc,
+      prioritizeLabels(FIELD_LABELS.location, languageHint),
+    );
+    if (locationEl) {
+      const previouslyVisible = new Set<Element>(
+        findAutocompleteOptions(doc, locationEl),
+      );
+      highlightElement(locationEl, 'replay', 450);
+      setReactTextValue(locationEl, draft.location.trim());
+      await selectLocationAutocomplete(
+        doc,
+        locationEl,
+        draft.location.trim(),
+        previouslyVisible,
+        optionDelay,
+      );
+      await pace();
+    }
+  }
+
+  const nextLabels = prioritizeLabels(ACTION_LABELS.next, languageHint);
+  const publishLabels = prioritizeLabels(ACTION_LABELS.publish, languageHint);
+
+  for (let step = 0; step < 2; step += 1) {
+    const publishReady = findButtonOrMenuItemByLabels(doc, publishLabels, {
+      onlyEnabled: true,
+    });
+    if (publishReady) {
+      break;
+    }
+
+    const nextBtn = findButtonOrMenuItemByLabels(doc, nextLabels, {
+      onlyEnabled: true,
+    });
+    if (!nextBtn) {
+      break;
+    }
+
+    const nextLabelNorm = normalizeLabel(
+      nextBtn.getAttribute('aria-label') || nextBtn.textContent,
+    );
+    if (!nextLabelNorm) {
+      break;
+    }
+
+    highlightElement(nextBtn, 'replay', 500);
+    performMouseClick(nextBtn);
+    await Promise.resolve();
+    await pace();
+  }
+
+  const publishBtn = findButtonOrMenuItemByLabels(doc, publishLabels, {
+    onlyEnabled: true,
+  });
+
+  if (dryRun) {
+    if (publishBtn) {
+      highlightElement(publishBtn, 'replay', 600);
+    }
+    return {
+      ok: true,
+      outcome: 'review_ready',
+    };
+  }
+
+  if (!publishBtn) {
+    return {
+      ok: false,
+      error: 'Tombol Publish/Terbitkan tidak ditemukan atau masih nonaktif.',
+    };
+  }
+
+  highlightElement(publishBtn, 'replay', 600);
+  performMouseClick(publishBtn);
+  await pace();
+
+  return {
+    ok: true,
+    outcome: 'published',
+  };
+}
