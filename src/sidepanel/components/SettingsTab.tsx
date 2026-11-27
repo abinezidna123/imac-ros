@@ -1,6 +1,7 @@
-import { HelpCircle, Keyboard, RotateCcw } from 'lucide-react';
+import { BookOpen, HelpCircle, Keyboard, RotateCcw } from 'lucide-react';
 import { useState } from 'react';
 import type { PlaybackSettings, ReplaySpeed } from '../../shared/types';
+import { openTutorialPage } from '../utils/open-tutorial';
 
 export interface SettingsTabProps {
   settings: PlaybackSettings;
@@ -279,6 +280,15 @@ export function SettingsTab({
             or Chrome Web Store pages.
           </li>
         </ul>
+
+        <button
+          type="button"
+          onClick={() => void openTutorialPage()}
+          className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md border border-indigo-200 bg-indigo-50 px-3 text-xs font-medium text-indigo-700 transition-colors hover:bg-indigo-100 dark:border-indigo-800/70 dark:bg-indigo-950/60 dark:text-indigo-200 dark:hover:bg-indigo-950"
+        >
+          <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Buka Tutorial &amp; Panduan Lengkap (HTML)</span>
+        </button>
       </section>
     </div>
   );

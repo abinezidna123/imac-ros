@@ -10,6 +10,7 @@ import {
 } from '../../src/shared/storage';
 import type { RuntimeMessage } from '../../src/shared/types';
 import { App } from '../../src/sidepanel/App';
+import { Header } from '../../src/sidepanel/components/Header';
 import {
   createChromeMacroHostAdapter,
   sendRuntimeMessage,
@@ -125,6 +126,65 @@ describe('iMacRos Side Panel UI', () => {
       expect(stored.theme).toBe('dark');
       expect(document.documentElement.classList.contains('dark')).toBe(true);
     });
+  });
+
+  it('opens tutorial.html via chrome.tabs.create from Header and SettingsTab launchers', async () => {
+    const createMock = vi.fn(async () => ({ id: 99 }));
+    vi.stubGlobal('chrome', {
+      runtime: {
+        getURL: (path: string) => `chrome-extension://ext-id-123/${path}`,
+      },
+      tabs: {
+        create: createMock,
+      },
+    });
+
+    render(<App />);
+    await screen.findByText('Demos');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Buka Tutorial & Panduan' }));
+    await waitFor(() => {
+      expect(createMock).toHaveBeenCalledWith({
+        url: 'chrome-extension://ext-id-123/tutorial.html',
+      });
+    });
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: /Buka Tutorial & Panduan Lengkap \(HTML\)/i }),
+    );
+    await waitFor(() => {
+      expect(createMock).toHaveBeenCalledTimes(2);
+      expect(createMock).toHaveBeenLastCalledWith({
+        url: 'chrome-extension://ext-id-123/tutorial.html',
+      });
+    });
+  });
+
+  it('supports optional onOpenTutorial prop in Header without breaking default behavior', () => {
+    const customHandler = vi.fn();
+    render(
+      <Header
+        progress={{
+          status: 'running',
+          macroId: 'm1',
+          macroName: 'Demo.iim',
+          currentLoop: 1,
+          maxLoops: 3,
+          currentLine: 2,
+          totalLines: 5,
+        }}
+        isRecording={false}
+        theme="light"
+        onStopPlayback={vi.fn()}
+        onStopRecording={vi.fn()}
+        onCycleTheme={vi.fn()}
+        onOpenTutorial={customHandler}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Buka Tutorial & Panduan' }));
+    expect(customHandler).toHaveBeenCalledTimes(1);
   });
 });
 

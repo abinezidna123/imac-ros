@@ -1,5 +1,6 @@
-import { Monitor, Moon, Play, Square, Sun } from 'lucide-react';
+import { BookOpen, Monitor, Moon, Play, Square, Sun } from 'lucide-react';
 import type { PlaybackProgress, PlaybackSettings } from '../../shared/types';
+import { openTutorialPage } from '../utils/open-tutorial';
 
 export interface HeaderProps {
   progress: PlaybackProgress;
@@ -8,6 +9,7 @@ export interface HeaderProps {
   onStopPlayback: () => void;
   onStopRecording: () => void;
   onCycleTheme: () => void;
+  onOpenTutorial?: () => void;
 }
 
 interface StatusBadgeMeta {
@@ -79,6 +81,7 @@ export function Header({
   onStopPlayback,
   onStopRecording,
   onCycleTheme,
+  onOpenTutorial,
 }: HeaderProps) {
   const statusMeta = getStatusMeta(progress, isRecording);
   const isPlaybackActive =
@@ -88,24 +91,24 @@ export function Header({
   const ThemeIcon = theme === 'light' ? Sun : theme === 'dark' ? Moon : Monitor;
 
   return (
-    <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 dark:border-zinc-800 dark:bg-zinc-900">
-      <div className="flex min-w-0 items-center gap-2">
+    <header className="flex h-12 shrink-0 items-center justify-between gap-1.5 border-b border-slate-200 bg-white px-2.5 dark:border-zinc-800 dark:bg-zinc-900">
+      <div className="flex shrink-0 items-center gap-1.5">
         <span
           className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-indigo-600 text-white shadow-xs"
           aria-hidden="true"
         >
           <Play className="h-3.5 w-3.5 fill-current" />
         </span>
-        <h1 className="truncate text-sm font-semibold tracking-tight text-slate-900 dark:text-zinc-100">
+        <h1 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-zinc-100">
           iMacRos
         </h1>
       </div>
 
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="flex min-w-0 flex-1 items-center justify-end gap-1">
         <span
           role="status"
           aria-live="polite"
-          className={`inline-flex max-w-[165px] items-center gap-1.5 truncate rounded-full border px-2 py-0.5 text-[11px] font-medium ${statusMeta.classes}`}
+          className={`inline-flex min-w-0 max-w-[125px] items-center gap-1.5 truncate rounded-full border px-2 py-0.5 text-[11px] font-medium ${statusMeta.classes}`}
           title={statusMeta.label}
         >
           {statusMeta.dotClass && (
@@ -123,7 +126,7 @@ export function Header({
             onClick={isRecording ? onStopRecording : onStopPlayback}
             aria-label={isRecording ? 'Stop recording' : 'Stop playback'}
             title={isRecording ? 'Stop recording' : 'Stop playback'}
-            className="inline-flex h-7 items-center gap-1 rounded-md bg-rose-700 px-2 text-[11px] font-medium text-white transition-colors hover:bg-rose-800 active:bg-rose-900"
+            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md bg-rose-700 px-2 text-[11px] font-medium text-white transition-colors hover:bg-rose-800 active:bg-rose-900"
           >
             <Square className="h-3 w-3 fill-current" aria-hidden="true" />
             <span>Stop</span>
@@ -132,10 +135,20 @@ export function Header({
 
         <button
           type="button"
+          onClick={() => (onOpenTutorial ? onOpenTutorial() : void openTutorialPage())}
+          aria-label="Buka Tutorial & Panduan"
+          title="Tutorial & Panduan (HTML)"
+          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-slate-50 text-slate-700 transition-colors hover:bg-slate-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+        >
+          <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+
+        <button
+          type="button"
           onClick={onCycleTheme}
           aria-label={getThemeLabel(theme)}
           title={getThemeLabel(theme)}
-          className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-slate-50 text-slate-700 transition-colors hover:bg-slate-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-slate-50 text-slate-700 transition-colors hover:bg-slate-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
         >
           <ThemeIcon className="h-3.5 w-3.5" aria-hidden="true" />
         </button>

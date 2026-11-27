@@ -1,4 +1,4 @@
-import { ShieldAlert, X } from 'lucide-react';
+import { BookOpen, ShieldAlert, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   FbMarketplacePosterAgent,
@@ -39,6 +39,7 @@ import {
   type FbAdapterCallbacks,
   createFbMarketplaceHostAdapter,
 } from '../../fb-adapter';
+import { openTutorialPage } from '../../utils/open-tutorial';
 import { FbAgentFooter } from './FbAgentFooter';
 import { FbPosterPanel } from './FbPosterPanel';
 import { FbUpdaterPanel } from './FbUpdaterPanel';
@@ -481,38 +482,51 @@ export function MarketplaceTab({ onExportIimMacro }: MarketplaceTabProps) {
 
   return (
     <div className="flex h-full min-h-0 flex-col divide-y divide-slate-200 dark:divide-zinc-800">
-      {/* Sub-Navigasi 2-Pill */}
+      {/* Sub-Navigasi 2-Pill + Panduan */}
       <div className="shrink-0 bg-white px-3 py-2 dark:bg-zinc-900">
-        <div
-          role="tablist"
-          aria-label="Mode FB Marketplace"
-          className="grid grid-cols-2 gap-1 rounded-md border border-slate-200 bg-slate-100 p-0.5 dark:border-zinc-700 dark:bg-zinc-800"
-        >
+        <div className="flex items-center gap-1.5">
+          <div
+            role="tablist"
+            aria-label="Mode FB Marketplace"
+            className="grid min-w-0 flex-1 grid-cols-2 gap-1 rounded-md border border-slate-200 bg-slate-100 p-0.5 dark:border-zinc-700 dark:bg-zinc-800"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subTab === 'poster'}
+              onClick={() => setSubTab('poster')}
+              className={`truncate rounded px-1.5 py-1 text-[11px] font-medium transition-colors ${
+                subTab === 'poster'
+                  ? 'bg-white text-slate-900 shadow-xs dark:bg-zinc-900 dark:text-zinc-100'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+              }`}
+            >
+              Agen Posting
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subTab === 'updater'}
+              onClick={() => setSubTab('updater')}
+              className={`truncate rounded px-1.5 py-1 text-[11px] font-medium transition-colors ${
+                subTab === 'updater'
+                  ? 'bg-white text-slate-900 shadow-xs dark:bg-zinc-900 dark:text-zinc-100'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+              }`}
+            >
+              Perbarui Listing
+            </button>
+          </div>
+
           <button
             type="button"
-            role="tab"
-            aria-selected={subTab === 'poster'}
-            onClick={() => setSubTab('poster')}
-            className={`rounded px-2 py-1 text-xs font-medium transition-colors ${
-              subTab === 'poster'
-                ? 'bg-white text-slate-900 shadow-xs dark:bg-zinc-900 dark:text-zinc-100'
-                : 'text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-100'
-            }`}
+            onClick={() => void openTutorialPage('fb-marketplace')}
+            aria-label="Panduan FB Marketplace"
+            title="Panduan FB Marketplace (HTML)"
+            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 text-[11px] font-medium text-indigo-700 transition-colors hover:bg-indigo-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-indigo-300 dark:hover:bg-indigo-950/60"
           >
-            Agen Posting
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subTab === 'updater'}
-            onClick={() => setSubTab('updater')}
-            className={`rounded px-2 py-1 text-xs font-medium transition-colors ${
-              subTab === 'updater'
-                ? 'bg-white text-slate-900 shadow-xs dark:bg-zinc-900 dark:text-zinc-100'
-                : 'text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-100'
-            }`}
-          >
-            Perbarui Listing
+            <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Panduan</span>
           </button>
         </div>
 

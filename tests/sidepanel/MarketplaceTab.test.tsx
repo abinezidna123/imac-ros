@@ -383,6 +383,31 @@ describe('FB Marketplace Side Panel (Market Tab)', () => {
       expect(tasks[0].matchQuery).toBe('Meja Kantor Minimalis');
     });
   });
+
+  it('opens tutorial.html#fb-marketplace when clicking Panduan button in Market tab', async () => {
+    const createMock = vi.fn(async () => ({ id: 101 }));
+    vi.stubGlobal('chrome', {
+      runtime: {
+        getURL: (path: string) => `chrome-extension://ext-id-123/${path}`,
+      },
+      tabs: {
+        create: createMock,
+      },
+    });
+
+    render(<App />);
+    await screen.findByText('Demos');
+    fireEvent.click(screen.getByRole('tab', { name: 'Market' }));
+    await screen.findByText(/Lenovo ThinkPad X1 Carbon Gen 9/i);
+
+    fireEvent.click(screen.getByRole('button', { name: /Panduan FB Marketplace/i }));
+
+    await waitFor(() => {
+      expect(createMock).toHaveBeenCalledWith({
+        url: 'chrome-extension://ext-id-123/tutorial.html#fb-marketplace',
+      });
+    });
+  });
 });
 
 describe('fb-adapter', () => {
