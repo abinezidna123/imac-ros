@@ -52,6 +52,15 @@ const CAPTCHA_ELEMENT_SELECTORS = [
   '[class*="arkose" i]',
 ];
 
+const LOCAL_ALLOWED_PATH_SEGMENTS = [
+  '/marketplace',
+  '/checkpoint',
+  '/two_step_verification',
+  '/recover',
+  '/login',
+  '/r.php',
+];
+
 function isAllowedHost(loc: GuardLocation): boolean {
   const hostname = (loc.hostname || '').toLowerCase();
   const pathname = (loc.pathname || '').toLowerCase();
@@ -64,7 +73,10 @@ function isAllowedHost(loc: GuardLocation): boolean {
 
   const isLocalHost =
     hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '[::1]';
-  return isLocalHost && pathname.includes('/marketplace');
+  return (
+    isLocalHost &&
+    LOCAL_ALLOWED_PATH_SEGMENTS.some((segment) => pathname.includes(segment))
+  );
 }
 
 function hasVisibleElement(doc: Document, selector: string): boolean {

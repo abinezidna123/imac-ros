@@ -455,4 +455,64 @@ describe('fb-adapter', () => {
     expect(res.ok).toBe(false);
     expect(res.error).toMatch(/unavailable/i);
   });
+
+  it('preserves active guard pages and rewrites Facebook URLs to active local mock origin when resolveLocalOrGuardNavigation is enabled', async () => {
+    const sent: RuntimeMessage[] = [];
+    let currentTabUrl = 'http://127.0.0.1:41234/checkpoint';
+    let guardBlocked = true;
+
+    vi.stubGlobal('chrome', {
+      runtime: {
+        sendMessage: vi.fn(async (msg: RuntimeMessage) => {
+          sent.push(msg);
+          if (msg.type === 'GET_ACTIVE_TAB') {
+            return { ok: true, data: { id: 1, url: currentTabUrl, title: 'Mock', windowId: 1 } };
+          }
+          if (msg.type === 'EXEC_FB_MARKETPLACE' && msg.action.kind === 'CHECK_PAGE_GUARD') {
+            return {
+              ok: true,
+              data: guardBlocked
+                ? {
+                    ok: true,
+                    guard: {
+                      blocked: true,
+                      reason: 'checkpoint',
+                      currentUrl: currentTabUrl,
+                    },
+                  }
+                : {
+                    ok: true,
+                    guard: {
+                      blocked: false,
+                      currentUrl: currentTabUrl,
+                    },
+                  },
+            };
+          }
+          return { ok: true };
+        }),
+      },
+    });
+
+    const adapter = createFbMarketplaceHostAdapter({
+      onLog: vi.fn(),
+      onProgress: vi.fn(),
+      resolveLocalOrGuardNavigation: true,
+    });
+
+    // 1. On /checkpoint, navigate() must NOT navigate away via URL_GOTO.
+    await adapter.navigate(FB_MARKETPLACE_URLS.CREATE_ITEM);
+    expect(sent.some((m) => m.type === 'URL_GOTO')).toBe(false);
+
+    // 2. On local /marketplace/you/selling, navigating to CREATE_ITEM rewrites to local origin.
+    sent.length = 0;
+    currentTabUrl = 'http://127.0.0.1:41234/marketplace/you/selling';
+    guardBlocked = false;
+    await adapter.navigate(FB_MARKETPLACE_URLS.CREATE_ITEM);
+    expect(sent).toContainEqual({
+      type: 'URL_GOTO',
+      url: 'http://127.0.0.1:41234/marketplace/create/item',
+      timeoutPageSec: undefined,
+    });
+  });
 });

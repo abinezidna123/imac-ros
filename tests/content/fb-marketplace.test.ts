@@ -130,6 +130,16 @@ describe('content/fb-marketplace', () => {
         blocked: true,
         reason: 'wrong_site',
       });
+
+      expect(
+        checkFbMarketplacePageGuard(
+          document,
+          makeLoc('http://127.0.0.1:4173/checkpoint'),
+        ),
+      ).toMatchObject({
+        blocked: true,
+        reason: 'checkpoint',
+      });
     });
 
     it('detects login via URL path and visible login DOM without mutating controls', () => {
@@ -1014,6 +1024,70 @@ describe('content/fb-marketplace', () => {
       );
       expect((document.getElementById('direct-price') as HTMLInputElement).value).toBe('250');
       expect(saved).toBe(true);
+    });
+
+    it('supports Keterangan description label and scopes inline edit form separately from card Renew buttons', async () => {
+      let renewClicks = 0;
+      let inlineSaves = 0;
+      document.body.innerHTML = `
+        <section>
+          <article data-testid="listing-card-1">
+            <a href="/marketplace/item/2001">Kamera Mirrorless</a>
+            <span>Rp 8.000.000</span>
+            <span>Aktif</span>
+            <button type="button" id="card-renew">Perbarui</button>
+            <button type="button" id="card-edit">Edit tawaran</button>
+          </article>
+          <form id="inline-edit" hidden>
+            <label for="inline-title">Judul</label>
+            <input id="inline-title" type="text" value="Kamera Mirrorless" />
+            <label for="inline-price">Harga</label>
+            <input id="inline-price" type="text" value="8000000" />
+            <label for="inline-desc">Keterangan</label>
+            <textarea id="inline-desc"></textarea>
+            <button type="button" id="inline-save">Simpan</button>
+          </form>
+        </section>
+      `;
+      document.getElementById('card-renew')!.addEventListener('click', () => {
+        renewClicks += 1;
+      });
+      document.getElementById('card-edit')!.addEventListener('click', () => {
+        document.getElementById('inline-edit')!.hidden = false;
+      });
+      document.getElementById('inline-save')!.addEventListener('click', () => {
+        inlineSaves += 1;
+      });
+
+      const res = await executeFbMarketplaceAction(
+        {
+          kind: 'UPDATE_SINGLE_LISTING',
+          task: makeTask({
+            action: 'EDIT',
+            matchQuery: 'Kamera Mirrorless',
+            newPrice: '7650000',
+            newDescription: 'Lensa kit 16-50mm lengkap',
+          }),
+          dryRun: false,
+          minDelayMs: 0,
+          maxDelayMs: 0,
+        },
+        document,
+      );
+
+      expect(res).toMatchObject({
+        ok: true,
+        processedCount: 1,
+        outcome: 'updated',
+      });
+      expect((document.getElementById('inline-price') as HTMLInputElement).value).toBe(
+        '7650000',
+      );
+      expect((document.getElementById('inline-desc') as HTMLTextAreaElement).value).toBe(
+        'Lensa kit 16-50mm lengkap',
+      );
+      expect(renewClicks).toBe(0);
+      expect(inlineSaves).toBe(1);
     });
   });
 });

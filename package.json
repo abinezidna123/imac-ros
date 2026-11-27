@@ -7,7 +7,8 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build && vite build --config vite.content.config.ts",
     "test": "vitest run",
-    "test:e2e": "node tests/e2e/extension.e2e.mjs"
+    "test:e2e": "node tests/e2e/extension.e2e.mjs",
+    "test:e2e:fb": "node tests/e2e/fb-marketplace.e2e.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.81.0",

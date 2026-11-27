@@ -345,21 +345,35 @@ function getActionLabelsForUpdateType(
   }
 }
 
+function hasEditableListingField(container: Element): boolean {
+  return Boolean(
+    findFieldByLabels(container, FIELD_LABELS.title) ||
+      findFieldByLabels(container, FIELD_LABELS.price) ||
+      findFieldByLabels(container, FIELD_LABELS.description),
+  );
+}
+
 function resolveEditFormRoot(doc: Document): Document | Element {
   const openDialogs = Array.from(
     doc.querySelectorAll<HTMLElement>('[role="dialog"], dialog[open]'),
   ).filter((dialog) => isElementVisible(dialog));
 
   for (let i = openDialogs.length - 1; i >= 0; i -= 1) {
-    const dialog = openDialogs[i];
-    if (
-      findFieldByLabels(dialog, FIELD_LABELS.title) ||
-      findFieldByLabels(dialog, FIELD_LABELS.price) ||
-      findFieldByLabels(dialog, FIELD_LABELS.description)
-    ) {
-      return dialog;
+    if (hasEditableListingField(openDialogs[i])) {
+      return openDialogs[i];
     }
   }
+
+  const inlineForms = Array.from(
+    doc.querySelectorAll<HTMLElement>('form, [data-testid*="edit" i]'),
+  ).filter((form) => isElementVisible(form));
+
+  for (let i = inlineForms.length - 1; i >= 0; i -= 1) {
+    if (hasEditableListingField(inlineForms[i])) {
+      return inlineForms[i];
+    }
+  }
+
   return doc;
 }
 

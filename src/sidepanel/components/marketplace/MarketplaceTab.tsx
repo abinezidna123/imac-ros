@@ -99,6 +99,7 @@ export function MarketplaceTab({ onExportIimMacro }: MarketplaceTabProps) {
       createFbMarketplaceHostAdapter({
         onLog: (entry) => callbacksRef.current.onLog(entry),
         onProgress: (next) => callbacksRef.current.onProgress(next),
+        resolveLocalOrGuardNavigation: true,
       }),
     );
   }
@@ -109,6 +110,7 @@ export function MarketplaceTab({ onExportIimMacro }: MarketplaceTabProps) {
       createFbMarketplaceHostAdapter({
         onLog: (entry) => callbacksRef.current.onLog(entry),
         onProgress: (next) => callbacksRef.current.onProgress(next),
+        resolveLocalOrGuardNavigation: true,
       }),
     );
   }

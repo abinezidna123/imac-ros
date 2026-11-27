@@ -321,7 +321,7 @@ describe('EXEC_FB_MARKETPLACE runtime hook', () => {
     vi.restoreAllMocks();
   });
 
-  it('routes EXEC_FB_MARKETPLACE from service-worker to frameId 0 and executes content stub', async () => {
+  it('routes EXEC_FB_MARKETPLACE from service-worker to frameId 0 and executes content guard handler', async () => {
     const contentHandler = createContentMessageHandler();
     const sendMessage = vi.fn().mockImplementation(async (_tabId: number, msg: unknown) => {
       if (msg && typeof msg === 'object' && (msg as { type?: string }).type === 'PING') {
@@ -375,8 +375,13 @@ describe('EXEC_FB_MARKETPLACE runtime hook', () => {
 
       expect(response.ok).toBe(true);
       expect(response.data).toEqual({
-        ok: false,
-        error: 'Facebook Marketplace content handler "CHECK_PAGE_GUARD" is not implemented yet.',
+        ok: true,
+        guard: {
+          blocked: true,
+          reason: 'wrong_site',
+          message: 'Tab aktif bukan halaman Facebook Marketplace.',
+          currentUrl: window.location.href,
+        },
       });
       expect(sendMessage).toHaveBeenLastCalledWith(
         42,
