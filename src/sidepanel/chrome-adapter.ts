@@ -222,10 +222,33 @@ export function createChromeMacroHostAdapter(
         return;
       }
 
+      let content = request.content;
+      if (
+        content === undefined &&
+        !request.dataUrl &&
+        (request.type === 'HTM' || request.type === 'CPL' || request.type === 'TXT')
+      ) {
+        const domRes = await sendRuntimeMessage<DomCommandResponse>({
+          type: 'EXEC_DOM_COMMAND',
+          command: {
+            kind: 'TAG',
+            pos: '1',
+            type: request.type === 'TXT' ? 'BODY' : 'HTML',
+            attr: '*',
+            extract: request.type === 'TXT' ? 'TXT' : 'HTM',
+            timeoutStepSec: 2,
+            highlightElement: false,
+            replaySpeed: 'FAST',
+          },
+        });
+        const captured = assertRuntimeOk(domRes, `SAVEAS ${request.type} capture`);
+        content = captured?.extracted ?? '';
+      }
+
       const downloadRes = await sendRuntimeMessage({
         type: 'SAVE_DOWNLOAD',
         filename,
-        content: request.content ?? '',
+        content: content ?? '',
         dataUrl: request.dataUrl,
         mimeType,
         conflictAction: 'uniquify',

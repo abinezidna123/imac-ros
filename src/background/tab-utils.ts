@@ -82,14 +82,14 @@ export function isSameDocumentHashChange(fromUrl: string | undefined, toUrl: str
       current.origin === target.origin &&
       current.pathname === target.pathname &&
       current.search === target.search &&
-      current.hash !== target.hash
+      (current.hash !== target.hash || target.hash.length > 0)
     );
   } catch {
     return false;
   }
 }
 
-function isExtensionUiUrl(url?: string): boolean {
+export function isExtensionUiUrl(url?: string): boolean {
   if (!url) {
     return false;
   }
@@ -104,6 +104,18 @@ function pickPreferredTab(tabs: chrome.tabs.Tab[]): chrome.tabs.Tab | null {
   }
   const nonExtension = validTabs.find((tab) => !isExtensionUiUrl(tab.url));
   return nonExtension ?? validTabs[0];
+}
+
+function pickMostRecentWebTab(tabs: chrome.tabs.Tab[]): chrome.tabs.Tab | null {
+  const nonExtension = tabs.filter(
+    (tab) => typeof tab.id === 'number' && !isExtensionUiUrl(tab.url),
+  );
+  if (nonExtension.length === 0) {
+    return null;
+  }
+  const injectable = nonExtension.filter((tab) => isInjectableUrl(tab.url));
+  const pool = injectable.length > 0 ? injectable : nonExtension;
+  return [...pool].sort((a, b) => (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0))[0] ?? null;
 }
 
 export async function getActiveTab(preferredTabId?: number): Promise<chrome.tabs.Tab | null> {
@@ -130,11 +142,25 @@ export async function getActiveTab(preferredTabId?: number): Promise<chrome.tabs
 
   const allActive = await chrome.tabs.query({ active: true });
   const fromAll = pickPreferredTab(allActive);
-  if (fromAll) {
+  if (fromAll && !isExtensionUiUrl(fromAll.url)) {
     return fromAll;
   }
 
-  return fromLastFocused ?? fromCurrent ?? null;
+  // Fallback when sidepanel.html (or another extension page) is open as the active tab:
+  // pick the most recently used non-extension tab in the focused window or across windows.
+  const focusedWindowTabs = await chrome.tabs.query({ lastFocusedWindow: true });
+  const fromFocusedWindow = pickMostRecentWebTab(focusedWindowTabs);
+  if (fromFocusedWindow) {
+    return fromFocusedWindow;
+  }
+
+  const allTabs = await chrome.tabs.query({});
+  const fromAnyWindow = pickMostRecentWebTab(allTabs);
+  if (fromAnyWindow) {
+    return fromAnyWindow;
+  }
+
+  return fromAll ?? fromLastFocused ?? fromCurrent ?? null;
 }
 
 export function toActiveTabInfo(tab: chrome.tabs.Tab): ActiveTabInfo {

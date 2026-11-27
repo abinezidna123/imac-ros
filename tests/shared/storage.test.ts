@@ -202,6 +202,16 @@ describe('shared storage layer', () => {
     expect(records[1].id).toBe(second.id);
     expect(records[1].values).toEqual(['Page 2', 'Row 2']);
 
+    // Concurrent appends (e.g. rapid FAST-mode loops) must not overwrite each other
+    await Promise.all([
+      appendExtractRecord({ macroName: 'Loop.iim', loop: 3, values: ['Row 3'] }),
+      appendExtractRecord({ macroName: 'Loop.iim', loop: 4, values: ['Row 4'] }),
+      appendExtractRecord({ macroName: 'Loop.iim', loop: 5, values: ['Row 5'] }),
+    ]);
+    const afterConcurrent = await listExtractRecords();
+    expect(afterConcurrent).toHaveLength(5);
+    expect(afterConcurrent.slice(2).map((r) => r.loop)).toEqual([3, 4, 5]);
+
     await clearExtractRecords();
     expect(await listExtractRecords()).toEqual([]);
   });

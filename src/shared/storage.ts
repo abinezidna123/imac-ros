@@ -371,6 +371,14 @@ export async function deleteDatasource(id: string): Promise<boolean> {
 
 // --- Extract Records ---
 
+let extractWriteQueue: Promise<unknown> = Promise.resolve();
+
+function enqueueExtractWrite<T>(task: () => Promise<T>): Promise<T> {
+  const next = extractWriteQueue.then(task, task);
+  extractWriteQueue = next.catch(() => undefined);
+  return next;
+}
+
 export async function listExtractRecords(): Promise<ExtractRecord[]> {
   return readValue<ExtractRecord[]>(STORAGE_KEYS.EXTRACTS, []);
 }
@@ -381,21 +389,25 @@ export async function appendExtractRecord(
     timestamp?: number;
   },
 ): Promise<ExtractRecord> {
-  const records = await listExtractRecords();
-  const record: ExtractRecord = {
-    id: input.id ?? createId('extract'),
-    timestamp: input.timestamp ?? Date.now(),
-    macroName: input.macroName,
-    loop: input.loop,
-    values: clone(input.values),
-  };
-  records.push(record);
-  await writeValue(STORAGE_KEYS.EXTRACTS, records);
-  return clone(record);
+  return enqueueExtractWrite(async () => {
+    const records = await listExtractRecords();
+    const record: ExtractRecord = {
+      id: input.id ?? createId('extract'),
+      timestamp: input.timestamp ?? Date.now(),
+      macroName: input.macroName,
+      loop: input.loop,
+      values: clone(input.values),
+    };
+    records.push(record);
+    await writeValue(STORAGE_KEYS.EXTRACTS, records);
+    return clone(record);
+  });
 }
 
 export async function clearExtractRecords(): Promise<void> {
-  await writeValue(STORAGE_KEYS.EXTRACTS, []);
+  await enqueueExtractWrite(async () => {
+    await writeValue(STORAGE_KEYS.EXTRACTS, []);
+  });
 }
 
 // --- Playback Settings ---

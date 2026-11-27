@@ -1,4 +1,5 @@
 import { Eraser, Terminal } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import type { LogEntry, LogLevel } from '../../shared/types';
 
 export interface ExecutionConsoleProps {
@@ -24,6 +25,15 @@ function formatTime(timestamp: number): string {
 }
 
 export function ExecutionConsole({ logs, onClearLogs }: ExecutionConsoleProps) {
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [logs.length]);
+
   return (
     <section className="flex h-40 shrink-0 flex-col bg-white dark:bg-zinc-950">
       <div className="flex items-center justify-between border-b border-slate-200 px-2.5 py-1.5 dark:border-zinc-800">
@@ -45,7 +55,10 @@ export function ExecutionConsole({ logs, onClearLogs }: ExecutionConsoleProps) {
         </button>
       </div>
 
-      <div className="sp-scroll flex-1 overflow-y-auto px-2.5 py-1.5 font-mono text-[11px]">
+      <div
+        ref={scrollContainerRef}
+        className="sp-scroll flex-1 overflow-y-auto px-2.5 py-1.5 font-mono text-[11px]"
+      >
         {logs.length === 0 ? (
           <p className="py-4 text-center font-sans text-xs text-slate-600 dark:text-zinc-400">
             No execution logs yet. Select a macro and click Play to run it.

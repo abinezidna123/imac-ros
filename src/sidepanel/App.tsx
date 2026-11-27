@@ -230,15 +230,6 @@ export function App() {
 
       const clampedLoops = Math.min(9999, Math.max(1, loops));
       const content = contentOverride ?? macro.content;
-      setLogs((prev) => [
-        ...prev.slice(-299),
-        {
-          id: `log-start-${Date.now()}`,
-          timestamp: Date.now(),
-          level: 'info',
-          message: `Starting ${macro.name} (${clampedLoops} loop${clampedLoops === 1 ? '' : 's'})`,
-        },
-      ]);
 
       try {
         await runner.run({

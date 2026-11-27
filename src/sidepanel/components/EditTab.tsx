@@ -82,6 +82,17 @@ export function EditTab({
     }
     setStatusMessage(null);
     setErrorMessage(null);
+    if (textareaRef.current) {
+      textareaRef.current.scrollTop = 0;
+      textareaRef.current.scrollLeft = 0;
+    }
+    if (preRef.current) {
+      preRef.current.scrollTop = 0;
+      preRef.current.scrollLeft = 0;
+    }
+    if (gutterRef.current) {
+      gutterRef.current.scrollTop = 0;
+    }
   }, [macro?.id, folders]);
 
   const syncScroll = () => {

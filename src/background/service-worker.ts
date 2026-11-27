@@ -10,6 +10,7 @@ import {
   createTabAndWait,
   ensureContentScript,
   getActiveTab,
+  isExtensionUiUrl,
   isInjectableUrl,
   isSameDocumentHashChange,
   normalizeNavigationUrl,
@@ -63,7 +64,9 @@ async function queryCurrentWindowTabs(): Promise<chrome.tabs.Tab[]> {
   const current = await chrome.tabs.query({ currentWindow: true });
   const tabs =
     current.length > 0 ? current : await chrome.tabs.query({ lastFocusedWindow: true });
-  return [...tabs].sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+  const sorted = [...tabs].sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+  const webTabs = sorted.filter((tab) => !isExtensionUiUrl(tab.url));
+  return webTabs.length > 0 ? webTabs : sorted;
 }
 
 export function createBackgroundController(): BackgroundController {
@@ -268,6 +271,7 @@ export function createBackgroundController(): BackgroundController {
               const activeTab = await resolveTargetTab();
               const windowTabs = await chrome.tabs.query({ windowId: activeTab.windowId });
               const otherIds = windowTabs
+                .filter((tab) => !isExtensionUiUrl(tab.url))
                 .map((tab) => tab.id)
                 .filter((id): id is number => typeof id === 'number' && id !== activeTab.id);
               if (otherIds.length > 0) {

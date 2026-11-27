@@ -199,6 +199,56 @@ describe('background/service-worker', () => {
     });
   });
 
+  it('falls back to the most recent web tab when sidepanel.html is the active tab in the same window', async () => {
+    env.mock.tabs.query.mockImplementation(
+      async (queryInfo: { active?: boolean; lastFocusedWindow?: boolean }) => {
+        if (queryInfo.active) {
+          return [
+            {
+              id: 2,
+              windowId: 1,
+              index: 1,
+              url: 'chrome-extension://abc/sidepanel.html',
+              title: 'iMacRos',
+              active: true,
+            },
+          ];
+        }
+        return [
+          {
+            id: 1,
+            windowId: 1,
+            index: 0,
+            url: 'http://127.0.0.1:41234/fixture',
+            title: 'Fixture',
+            active: false,
+            lastAccessed: 2000,
+          },
+          {
+            id: 2,
+            windowId: 1,
+            index: 1,
+            url: 'chrome-extension://abc/sidepanel.html',
+            title: 'iMacRos',
+            active: true,
+            lastAccessed: 3000,
+          },
+        ];
+      },
+    );
+
+    const res = await controller.handleMessage({ type: 'GET_ACTIVE_TAB' });
+    expect(res).toEqual({
+      ok: true,
+      data: {
+        id: 1,
+        windowId: 1,
+        url: 'http://127.0.0.1:41234/fixture',
+        title: 'Fixture',
+      },
+    });
+  });
+
   it('rejects restricted browser URLs and injects content script on demand when PING fails', async () => {
     expect(isInjectableUrl('https://example.com')).toBe(true);
     expect(isInjectableUrl('chrome://extensions')).toBe(false);

@@ -153,6 +153,9 @@ describe('chrome-adapter', () => {
       if (msg.type === 'CAPTURE_SCREENSHOT') {
         return { ok: true, data: { dataUrl: 'data:image/png;base64,ZmFrZQ==' } };
       }
+      if (msg.type === 'EXEC_DOM_COMMAND' && msg.command.kind === 'TAG' && msg.command.extract) {
+        return { ok: true, data: { ok: true, extracted: '<html><body>Captured</body></html>' } };
+      }
       return { ok: true, data: { ok: true } };
     });
 
@@ -205,5 +208,18 @@ describe('chrome-adapter', () => {
       'SAVE_DOWNLOAD',
     ]);
     expect(onExtract).toHaveBeenCalledTimes(1);
+
+    // Non-EXTRACT SAVEAS (HTM/TXT) without pre-supplied content fetches page DOM first
+    await adapter.saveAs({ type: 'HTM', folder: '*', file: 'page.htm' });
+    const lastTwo = sentMessages.slice(-2);
+    expect(lastTwo[0]).toMatchObject({
+      type: 'EXEC_DOM_COMMAND',
+      command: { kind: 'TAG', type: 'HTML', extract: 'HTM' },
+    });
+    expect(lastTwo[1]).toMatchObject({
+      type: 'SAVE_DOWNLOAD',
+      filename: 'page.htm',
+      content: '<html><body>Captured</body></html>',
+    });
   });
 });
