@@ -9,6 +9,7 @@ import {
 import { FbAgentRuntime } from './agent-runtime';
 import type {
   FbBulkRenewOptions,
+  FbRenewDialogLoopOptions,
   FbScanSellingOptions,
   FbUpdaterRunCallbacks,
 } from './types';
@@ -336,6 +337,198 @@ export class FbMarketplaceUpdaterAgent {
     return this.runtime.finishCompleted(
       `Update tasks finished: ${succeeded} succeeded, ${failed} failed, ${skipped} skipped.`,
     );
+  }
+
+  /**
+   * Loads/reloads the FB Marketplace renew listings dialog `loopCount` times,
+   * clicking up to `clicksPerLoop` (default 20) unclicked "Perbarui" / "Renew"
+   * buttons on each page load with configurable delay, guard recovery, and
+   * interruptible pause/stop.
+   */
+  async runRenewDialogLoop(
+    options: FbRenewDialogLoopOptions,
+    _settings?: FbAgentSettings,
+  ): Promise<FbAgentProgress> {
+    const totalLoops = Math.min(
+      999,
+      Math.max(1, Math.floor(options.loopCount || 1)),
+    );
+    const clicksPerLoop = Math.min(
+      100,
+      Math.max(1, Math.floor(options.clicksPerLoop ?? 20)),
+    );
+    const delaySec = Math.min(60, Math.max(0, options.delaySec ?? 3));
+    const timeoutMs = Math.max(0, options.timeoutStepMs ?? 3000);
+    const dryRun = options.dryRun ?? false;
+    const renewUrl = options.renewUrl ?? FB_MARKETPLACE_URLS.RENEW_LISTINGS;
+    const baseRunId = `renew-loop-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const totalSteps = totalLoops * clicksPerLoop;
+
+    this.runtime.startRun(
+      'updating',
+      totalSteps,
+      `Loop 0/${totalLoops} · Klik 0/${clicksPerLoop}`,
+    );
+    this.runtime.log(
+      'info',
+      `Memulai Perbarui Cepat (${totalLoops}x reload, maks ${clicksPerLoop} klik/loop, jeda ${delaySec}d${dryRun ? ', simulasi' : ''})...`,
+    );
+
+    let succeeded = 0;
+    const failed = 0;
+    let skipped = 0;
+
+    try {
+      for (let loop = 1; loop <= totalLoops; loop += 1) {
+        if ((await this.runtime.waitIfPaused()) === 'stopped') {
+          return this.runtime.finishStopped('Loop Perbarui dihentikan oleh pengguna.');
+        }
+
+        const loopBaseIndex = (loop - 1) * clicksPerLoop;
+        this.runtime.updateProgress({
+          currentIndex: loopBaseIndex,
+          totalItems: totalSteps,
+          currentLabel: `Loop ${loop}/${totalLoops} · Memuat halaman...`,
+        });
+        this.runtime.log(
+          'info',
+          `[Loop ${loop}/${totalLoops}] Memuat ulang ${renewUrl}...`,
+        );
+
+        await this.adapter.navigate(renewUrl, undefined, { forceReload: true });
+        if (this.runtime.isStopped()) {
+          return this.runtime.finishStopped(
+            'Loop Perbarui dihentikan saat navigasi.',
+          );
+        }
+
+        if ((await this.runtime.ensurePageUnblocked()) === 'stopped') {
+          return this.runtime.finishStopped(
+            'Loop Perbarui dihentikan saat menunggu verifikasi halaman.',
+          );
+        }
+
+        if ((await this.runtime.waitIfPaused()) === 'stopped') {
+          return this.runtime.finishStopped('Loop Perbarui dihentikan oleh pengguna.');
+        }
+
+        if (delaySec > 0) {
+          const loadWait = await this.runtime.sleepInterruptible(delaySec * 1000);
+          if (loadWait === 'stopped') {
+            return this.runtime.finishStopped(
+              'Loop Perbarui dihentikan saat jeda muat halaman.',
+            );
+          }
+        }
+
+        let clickedInThisLoop = 0;
+        const loopRunId = `${baseRunId}-L${loop}`;
+
+        for (let click = 1; click <= clicksPerLoop; click += 1) {
+          if ((await this.runtime.waitIfPaused()) === 'stopped') {
+            return this.runtime.finishStopped(
+              'Loop Perbarui dihentikan oleh pengguna.',
+            );
+          }
+
+          const stepIndex = loopBaseIndex + click;
+          this.runtime.updateProgress({
+            currentIndex: stepIndex,
+            totalItems: totalSteps,
+            currentLabel: `Loop ${loop}/${totalLoops} · Klik ${click}/${clicksPerLoop}`,
+          });
+
+          const res = await this.adapter.execAction({
+            kind: 'RENEW_NEXT_DIALOG_LISTING',
+            runId: loopRunId,
+            dryRun,
+            dryRunIndex: dryRun ? click - 1 : undefined,
+            timeoutMs,
+          });
+
+          if (this.runtime.isStopped()) {
+            return this.runtime.finishStopped(
+              'Loop Perbarui dihentikan oleh pengguna.',
+            );
+          }
+
+          if (!res.ok) {
+            throw new Error(
+              res.error ||
+                `Gagal menjalankan klik #${click} pada loop #${loop}.`,
+            );
+          }
+
+          if (res.outcome === 'skipped' || (res.processedCount ?? 0) === 0) {
+            if (clickedInThisLoop === 0) {
+              skipped += 1;
+              this.runtime.updateProgress({ skipped });
+              this.runtime.log(
+                'warn',
+                `[Loop ${loop}/${totalLoops}] Tidak ada lagi tombol Perbarui yang tersedia. Menghentikan sisa loop.`,
+              );
+            } else {
+              this.runtime.log(
+                'info',
+                `[Loop ${loop}/${totalLoops}] Selesai ${clickedInThisLoop} klik (tombol di halaman ini habis).`,
+              );
+            }
+            break;
+          }
+
+          clickedInThisLoop += 1;
+          succeeded += 1;
+          this.runtime.updateProgress({ succeeded });
+          const title = res.processedTitles?.[0] || 'Listing Marketplace';
+          const prefix = dryRun
+            ? `[Simulasi L${loop}/${totalLoops} #${click}/${clicksPerLoop}]`
+            : `[Loop ${loop}/${totalLoops} #${click}/${clicksPerLoop}]`;
+          this.runtime.log('success', `${prefix} Perbarui: ${title}`);
+
+          if (click < clicksPerLoop && delaySec > 0) {
+            const sleepResult = await this.runtime.sleepInterruptible(
+              delaySec * 1000,
+            );
+            if (sleepResult === 'stopped') {
+              return this.runtime.finishStopped(
+                'Loop Perbarui dihentikan saat jeda.',
+              );
+            }
+          }
+        }
+
+        if (clickedInThisLoop === 0) {
+          break;
+        }
+
+        if (loop < totalLoops && delaySec > 0) {
+          const reloadWait = await this.runtime.sleepInterruptible(
+            delaySec * 1000,
+          );
+          if (reloadWait === 'stopped') {
+            return this.runtime.finishStopped(
+              'Loop Perbarui dihentikan sebelum reload berikutnya.',
+            );
+          }
+        }
+      }
+
+      return this.runtime.finishCompleted(
+        `Perbarui Cepat selesai: ${succeeded} berhasil, ${skipped} dilewati.`,
+      );
+    } catch (err) {
+      if (this.runtime.isStopped()) {
+        return this.runtime.finishStopped('Loop Perbarui dihentikan oleh pengguna.');
+      }
+      const errorMessage = err instanceof Error ? err.message : String(err);
+      this.runtime.log('error', `Perbarui Cepat error: ${errorMessage}`);
+      this.runtime.updateProgress({
+        status: 'error',
+        failed: failed + 1,
+        errorMessage,
+      });
+      return this.getProgress();
+    }
   }
 
   pause(): void {

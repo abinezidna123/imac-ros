@@ -343,3 +343,44 @@ export function exportListingToIim(draft: FbMarketplaceListingDraft): string {
 
   return lines.join('\n');
 }
+
+/**
+ * Generates an iMacros (`.iim`) script for the FB Marketplace renew listings
+ * dialog: each loop opens/reloads `renew_listings`, waits `delaySec`, and
+ * clicks `Perbarui` up to `clicksPerLoop` times (default 20).
+ */
+export function exportRenewLoopToIim(
+  loopCount: number,
+  delaySec = 3,
+  clicksPerLoop = 20,
+): string {
+  const loops = Math.min(999, Math.max(1, Math.floor(loopCount || 1)));
+  const clicks = Math.min(100, Math.max(1, Math.floor(clicksPerLoop || 20)));
+  const waitSec = Math.min(60, Math.max(1, Math.floor(delaySec || 3)));
+
+  const lines: string[] = [
+    'VERSION BUILD=1011 RECORDER=CR',
+    `' Facebook Marketplace Perbarui Cepat (${loops}x reload, ${clicks} klik/loop, jeda ${waitSec} detik)`,
+    'SET !ERRORIGNORE YES',
+    'SET !TIMEOUT_STEP 3',
+  ];
+
+  for (let loop = 1; loop <= loops; loop += 1) {
+    if (loops > 1) {
+      lines.push(`' --- Loop ${loop}/${loops} ---`);
+    }
+    lines.push(`URL GOTO=${FB_MARKETPLACE_URLS.RENEW_LISTINGS}`);
+    lines.push(`WAIT SECONDS=${waitSec}`);
+    for (let click = 0; click < clicks; click += 1) {
+      if (click > 0) {
+        lines.push(`WAIT SECONDS=${waitSec}`);
+      }
+      lines.push('TAG POS=1 TYPE=DIV ATTR=ARIA-LABEL:Perbarui');
+    }
+    if (loop < loops) {
+      lines.push(`WAIT SECONDS=${waitSec}`);
+    }
+  }
+
+  return lines.join('\n');
+}

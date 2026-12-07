@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { parseIim } from '../../src/engine/parser';
 import {
   exportListingToIim,
+  exportRenewLoopToIim,
   FbMarketplacePosterAgent,
   FbMarketplaceUpdaterAgent,
   parseListingsCsv,
@@ -837,5 +838,207 @@ describe('CSV import & IIM export helpers', () => {
       photoIds: [],
     });
     expect(parseIim(exportListingToIim(minimalDraft)).errors).toEqual([]);
+  });
+
+  it('exportRenewLoopToIim generates valid .iim script for reload loops x clicksPerLoop passing parseIim()', () => {
+    const script = exportRenewLoopToIim(2, 3, 20);
+    expect(script).toContain('SET !ERRORIGNORE YES');
+    expect(script).toContain('SET !TIMEOUT_STEP 3');
+    expect(script).toContain(`URL GOTO=${FB_MARKETPLACE_URLS.RENEW_LISTINGS}`);
+
+    const parsed = parseIim(script);
+    expect(parsed.errors).toEqual([]);
+
+    const gotos = parsed.commands.filter((cmd) => cmd.type === 'URL');
+    expect(gotos).toHaveLength(2);
+
+    const renewTags = parsed.commands.filter(
+      (cmd) => cmd.type === 'TAG' && cmd.params.ATTR === 'ARIA-LABEL:Perbarui',
+    );
+    expect(renewTags).toHaveLength(40);
+
+    const waits = parsed.commands.filter((cmd) => cmd.type === 'WAIT');
+    expect(waits.every((cmd) => cmd.params.SECONDS === '3')).toBe(true);
+  });
+});
+
+describe('FbMarketplaceUpdaterAgent.runRenewDialogLoop', () => {
+  it('reloads renew_listings loopCount times with forceReload, defaults clicksPerLoop to 20, and supports guard recovery', async () => {
+    let guardCalls = 0;
+    let renewStep = 0;
+    const navigateCalls: Array<{
+      url: string;
+      options?: { forceReload?: boolean };
+    }> = [];
+    const actions: FbMarketplaceContentAction[] = [];
+
+    const host = createMockHost((action) => {
+      actions.push(action);
+      if (action.kind === 'CHECK_PAGE_GUARD') {
+        guardCalls += 1;
+        return guardCalls === 1
+          ? {
+              ok: true,
+              guard: {
+                blocked: true,
+                reason: 'checkpoint',
+                currentUrl: 'https://www.facebook.com/checkpoint/',
+              },
+            }
+          : {
+              ok: true,
+              guard: {
+                blocked: false,
+                currentUrl: FB_MARKETPLACE_URLS.RENEW_LISTINGS,
+              },
+            };
+      }
+      if (action.kind === 'RENEW_NEXT_DIALOG_LISTING') {
+        renewStep += 1;
+        return {
+          ok: true,
+          outcome: 'updated',
+          processedCount: 1,
+          processedTitles: [`Listing #${renewStep}`],
+        };
+      }
+      return { ok: false, error: 'unexpected action' };
+    });
+
+    host.adapter.navigate = vi.fn(
+      async (
+        url: string,
+        _timeoutPageSec?: number,
+        options?: { forceReload?: boolean },
+      ) => {
+        navigateCalls.push({ url, options });
+      },
+    );
+
+    const agent = new FbMarketplaceUpdaterAgent(host.adapter);
+    const runPromise = agent.runRenewDialogLoop(
+      { loopCount: 2, delaySec: 0, timeoutStepMs: 0, dryRun: false },
+      makeSettings({ maxActionsPerRun: 5 }),
+    );
+
+    await vi.waitFor(() => {
+      expect(agent.getProgress().status).toBe('guard_paused');
+    });
+    agent.resume();
+
+    const finalProgress = await runPromise;
+    expect(navigateCalls).toEqual([
+      { url: FB_MARKETPLACE_URLS.RENEW_LISTINGS, options: { forceReload: true } },
+      { url: FB_MARKETPLACE_URLS.RENEW_LISTINGS, options: { forceReload: true } },
+    ]);
+
+    const renewActions = actions.filter(
+      (a): a is Extract<FbMarketplaceContentAction, { kind: 'RENEW_NEXT_DIALOG_LISTING' }> =>
+        a.kind === 'RENEW_NEXT_DIALOG_LISTING',
+    );
+    expect(renewActions).toHaveLength(40);
+    expect(new Set(renewActions.map((a) => a.runId)).size).toBe(2);
+
+    expect(finalProgress).toMatchObject({
+      mode: 'updating',
+      status: 'completed',
+      currentIndex: 40,
+      totalItems: 40,
+      succeeded: 40,
+      failed: 0,
+      skipped: 0,
+    });
+  });
+
+  it('reloads next loop when page runs out mid-loop, and stops remaining reloads when a fresh reload has 0 buttons', async () => {
+    let reloads = 0;
+    let clicksInLoop = 0;
+    const host = createMockHost((action) => {
+      if (action.kind === 'CHECK_PAGE_GUARD') {
+        return {
+          ok: true,
+          guard: { blocked: false, currentUrl: FB_MARKETPLACE_URLS.RENEW_LISTINGS },
+        };
+      }
+      if (action.kind === 'RENEW_NEXT_DIALOG_LISTING') {
+        clicksInLoop += 1;
+        // Loop 1 has 2 buttons, Loop 2 has 0 buttons
+        if (reloads === 1 && clicksInLoop <= 2) {
+          return {
+            ok: true,
+            outcome: 'updated',
+            processedCount: 1,
+            processedTitles: [`Produk ${clicksInLoop}`],
+          };
+        }
+        return {
+          ok: true,
+          outcome: 'skipped',
+          processedCount: 0,
+          processedTitles: [],
+        };
+      }
+      return { ok: false, error: 'unexpected action' };
+    });
+
+    host.adapter.navigate = vi.fn(async (url: string) => {
+      host.navigatedUrls.push(url);
+      reloads += 1;
+      clicksInLoop = 0;
+    });
+
+    const agent = new FbMarketplaceUpdaterAgent(host.adapter);
+    const finalProgress = await agent.runRenewDialogLoop({
+      loopCount: 5,
+      clicksPerLoop: 20,
+      delaySec: 0,
+      timeoutStepMs: 0,
+    });
+
+    expect(reloads).toBe(2);
+    expect(finalProgress).toMatchObject({
+      status: 'completed',
+      totalItems: 100,
+      succeeded: 2,
+      skipped: 1,
+      failed: 0,
+    });
+  });
+
+  it('stops promptly when stop() is called mid-loop', async () => {
+    let agent!: FbMarketplaceUpdaterAgent;
+    let step = 0;
+    const host = createMockHost((action) => {
+      if (action.kind === 'CHECK_PAGE_GUARD') {
+        return {
+          ok: true,
+          guard: { blocked: false, currentUrl: FB_MARKETPLACE_URLS.RENEW_LISTINGS },
+        };
+      }
+      if (action.kind === 'RENEW_NEXT_DIALOG_LISTING') {
+        step += 1;
+        if (step === 2) {
+          agent.stop();
+        }
+        return {
+          ok: true,
+          outcome: 'updated',
+          processedCount: 1,
+          processedTitles: [`Produk ${step}`],
+        };
+      }
+      return { ok: false, error: 'unexpected action' };
+    });
+
+    agent = new FbMarketplaceUpdaterAgent(host.adapter);
+    const finalProgress = await agent.runRenewDialogLoop({
+      loopCount: 3,
+      clicksPerLoop: 20,
+      delaySec: 0,
+      timeoutStepMs: 0,
+    });
+
+    expect(step).toBe(2);
+    expect(finalProgress.status).toBe('stopped');
   });
 });

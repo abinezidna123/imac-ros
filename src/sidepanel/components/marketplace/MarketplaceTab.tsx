@@ -4,6 +4,7 @@ import {
   FbMarketplacePosterAgent,
   FbMarketplaceUpdaterAgent,
   exportListingToIim,
+  exportRenewLoopToIim,
 } from '../../../modules/fb-marketplace';
 import {
   DEFAULT_FB_AGENT_SETTINGS,
@@ -340,6 +341,53 @@ export function MarketplaceTab({ onExportIimMacro }: MarketplaceTabProps) {
     [appendLog, isAgentActive, settings],
   );
 
+  const handleRunRenewDialogLoop = useCallback(
+    async (options: {
+      loopCount: number;
+      clicksPerLoop: number;
+      delaySec: number;
+      dryRun: boolean;
+    }) => {
+      const agent = updaterAgentRef.current;
+      if (!agent || isAgentActive) return;
+      try {
+        const result = await agent.runRenewDialogLoop(options, settings);
+        if (result.status === 'error' && result.errorMessage) {
+          appendLog({
+            id: `fb-renew-loop-err-${Date.now()}`,
+            timestamp: Date.now(),
+            level: 'error',
+            module: 'updater',
+            message: result.errorMessage,
+          });
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        setProgress((prev) => ({ ...prev, status: 'error', errorMessage: message }));
+        appendLog({
+          id: `fb-renew-loop-exc-${Date.now()}`,
+          timestamp: Date.now(),
+          level: 'error',
+          module: 'updater',
+          message,
+        });
+      }
+    },
+    [appendLog, isAgentActive, settings],
+  );
+
+  const handleExportRenewLoopIim = useCallback(
+    async (loopCount: number, delaySec: number, clicksPerLoop: number) => {
+      const clampedCount = Math.min(999, Math.max(1, Math.floor(loopCount || 1)));
+      const clampedClicks = Math.min(100, Math.max(1, Math.floor(clicksPerLoop || 20)));
+      const content = exportRenewLoopToIim(clampedCount, delaySec, clampedClicks);
+      const filename = `FB_Renew_Loop_${clampedCount}x.iim`;
+      await onExportIimMacro(filename, content);
+      showToast(`Makro "${filename}" disimpan ke My Macros.`, 'success');
+    },
+    [onExportIimMacro, showToast],
+  );
+
   const handleCreateTask = useCallback(async (input: FbUpdateTaskCreateInput) => {
     const created = await createFbUpdateTask(input);
     setUpdateTasks((prev) => [...prev, created]);
@@ -629,6 +677,8 @@ export function MarketplaceTab({ onExportIimMacro }: MarketplaceTabProps) {
             isAgentActive={isAgentActive}
             isScanning={isScanning}
             onScanSelling={handleScanSelling}
+            onRunRenewDialogLoop={handleRunRenewDialogLoop}
+            onExportRenewLoopIim={handleExportRenewLoopIim}
             onRunBulkAction={handleRunBulkAction}
             onCreateTask={handleCreateTask}
             onResetTask={handleResetTask}

@@ -8,6 +8,7 @@ import {
   checkFbMarketplacePageGuard,
   dataUrlToFile,
   executeFbMarketplaceAction,
+  findRenewDialogButtons,
   setReactTextValue,
 } from '../../src/content/fb-marketplace';
 import { OVERLAY_ATTR } from '../../src/content/highlight';
@@ -1088,6 +1089,179 @@ describe('content/fb-marketplace', () => {
       );
       expect(renewClicks).toBe(0);
       expect(inlineSaves).toBe(1);
+    });
+  });
+
+  describe('RENEW_NEXT_DIALOG_LISTING', () => {
+    it('clicks Indonesian div[aria-label="Perbarui"] inside dialog, skips disabled and unchanged clicked rows, and returns skipped when exhausted', async () => {
+      const clickedRows: string[] = [];
+      document.body.innerHTML = `
+        <div role="dialog" aria-label="Perbarui tawaran Anda">
+          <div class="row">
+            <span>Sepeda Gunung Polygon</span>
+            <div aria-label="Perbarui" role="button" aria-disabled="true" id="btn-disabled">Perbarui</div>
+          </div>
+          <div class="row">
+            <span>Laptop ThinkPad T480</span>
+            <div aria-label="Perbarui" role="button" id="btn-1">Perbarui</div>
+          </div>
+          <div class="row">
+            <span>Kamera Canon M50</span>
+            <div aria-label="Perbarui" role="button" id="btn-2">Perbarui</div>
+          </div>
+        </div>
+      `;
+
+      document.getElementById('btn-disabled')!.addEventListener('click', () => {
+        clickedRows.push('disabled');
+      });
+      document.getElementById('btn-1')!.addEventListener('click', () => {
+        clickedRows.push('thinkpad');
+      });
+      document.getElementById('btn-2')!.addEventListener('click', () => {
+        clickedRows.push('canon');
+      });
+
+      expect(findRenewDialogButtons(document).map((el) => el.id)).toEqual([
+        'btn-1',
+        'btn-2',
+      ]);
+
+      const first = await executeFbMarketplaceAction(
+        {
+          kind: 'RENEW_NEXT_DIALOG_LISTING',
+          runId: 'run-a',
+          dryRun: false,
+        },
+        document,
+      );
+      expect(first).toMatchObject({
+        ok: true,
+        outcome: 'updated',
+        processedCount: 1,
+        processedTitles: ['Laptop ThinkPad T480'],
+      });
+
+      // btn-1 stayed mounted and unchanged -> POS=2 fallback picks btn-2
+      const second = await executeFbMarketplaceAction(
+        {
+          kind: 'RENEW_NEXT_DIALOG_LISTING',
+          runId: 'run-a',
+          dryRun: false,
+        },
+        document,
+      );
+      expect(second).toMatchObject({
+        ok: true,
+        outcome: 'updated',
+        processedCount: 1,
+        processedTitles: ['Kamera Canon M50'],
+      });
+
+      // All visible enabled buttons for this run are exhausted
+      const third = await executeFbMarketplaceAction(
+        {
+          kind: 'RENEW_NEXT_DIALOG_LISTING',
+          runId: 'run-a',
+          dryRun: false,
+          timeoutMs: 0,
+        },
+        document,
+      );
+      expect(third).toEqual({
+        ok: true,
+        outcome: 'skipped',
+        processedCount: 0,
+        processedTitles: [],
+      });
+      expect(clickedRows).toEqual(['thinkpad', 'canon']);
+
+      // A new runId resets tracking
+      const newRun = await executeFbMarketplaceAction(
+        {
+          kind: 'RENEW_NEXT_DIALOG_LISTING',
+          runId: 'run-b',
+          dryRun: false,
+        },
+        document,
+      );
+      expect(newRun).toMatchObject({
+        ok: true,
+        outcome: 'updated',
+        processedCount: 1,
+        processedTitles: ['Laptop ThinkPad T480'],
+      });
+    });
+
+    it('supports English div[aria-label="Renew"] without dialog and sequential dryRun inspection without clicking', async () => {
+      let clickCount = 0;
+      document.body.innerHTML = `
+        <main>
+          <section class="card">
+            <span>Monitor LG 27</span>
+            <div aria-label="Renew" role="button" id="en-1">Renew</div>
+          </section>
+          <section class="card">
+            <span>Meja Kerja Minimalis</span>
+            <div aria-label="Renew" role="button" id="en-2">Renew</div>
+          </section>
+        </main>
+      `;
+      document.getElementById('en-1')!.addEventListener('click', () => {
+        clickCount += 1;
+      });
+      document.getElementById('en-2')!.addEventListener('click', () => {
+        clickCount += 1;
+      });
+
+      const dry1 = await executeFbMarketplaceAction(
+        {
+          kind: 'RENEW_NEXT_DIALOG_LISTING',
+          runId: 'run-dry',
+          dryRun: true,
+          dryRunIndex: 0,
+        },
+        document,
+      );
+      const dry2 = await executeFbMarketplaceAction(
+        {
+          kind: 'RENEW_NEXT_DIALOG_LISTING',
+          runId: 'run-dry',
+          dryRun: true,
+          dryRunIndex: 1,
+        },
+        document,
+      );
+      const dry3 = await executeFbMarketplaceAction(
+        {
+          kind: 'RENEW_NEXT_DIALOG_LISTING',
+          runId: 'run-dry',
+          dryRun: true,
+          dryRunIndex: 2,
+          timeoutMs: 0,
+        },
+        document,
+      );
+
+      expect(dry1).toMatchObject({
+        ok: true,
+        outcome: 'review_ready',
+        processedCount: 1,
+        processedTitles: ['Monitor LG 27'],
+      });
+      expect(dry2).toMatchObject({
+        ok: true,
+        outcome: 'review_ready',
+        processedCount: 1,
+        processedTitles: ['Meja Kerja Minimalis'],
+      });
+      expect(dry3).toEqual({
+        ok: true,
+        outcome: 'skipped',
+        processedCount: 0,
+        processedTitles: [],
+      });
+      expect(clickCount).toBe(0);
     });
   });
 });

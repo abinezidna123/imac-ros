@@ -162,6 +162,13 @@ export type FbMarketplaceContentAction =
       dryRun: boolean;
       minDelayMs: number;
       maxDelayMs: number;
+    }
+  | {
+      kind: 'RENEW_NEXT_DIALOG_LISTING';
+      runId: string;
+      dryRun: boolean;
+      dryRunIndex?: number;
+      timeoutMs?: number;
     };
 
 export interface FbMarketplaceContentResponse {
@@ -176,7 +183,11 @@ export interface FbMarketplaceContentResponse {
 }
 
 export interface FbMarketplaceHostAdapter {
-  navigate(url: string, timeoutPageSec?: number): Promise<void>;
+  navigate(
+    url: string,
+    timeoutPageSec?: number,
+    options?: { forceReload?: boolean },
+  ): Promise<void>;
   execAction(action: FbMarketplaceContentAction): Promise<FbMarketplaceContentResponse>;
   loadPhotoPayloads(photoIds: string[]): Promise<FbPhotoPayload[]>;
   onLog(entry: FbAgentLogEntry): void;
@@ -186,6 +197,8 @@ export interface FbMarketplaceHostAdapter {
 export const FB_MARKETPLACE_URLS = {
   CREATE_ITEM: 'https://www.facebook.com/marketplace/create/item',
   SELLING: 'https://www.facebook.com/marketplace/you/selling',
+  RENEW_LISTINGS:
+    'https://www.facebook.com/marketplace/selling/renew_listings/?is_routable_dialog=true',
 } as const;
 
 export const FB_STORAGE_KEYS = {

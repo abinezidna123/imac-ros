@@ -36,3 +36,15 @@ export interface FbBulkRenewOptions {
   maxCount?: number;
   sellingUrl?: string;
 }
+
+export interface FbRenewDialogLoopOptions {
+  /** Number of times to load/reload the renew_listings URL. */
+  loopCount: number;
+  /** Maximum number of "Perbarui" clicks per page load (defaults to 20). */
+  clicksPerLoop?: number;
+  /** Delay in seconds after page load and between clicks (defaults to 3). */
+  delaySec?: number;
+  timeoutStepMs?: number;
+  dryRun?: boolean;
+  renewUrl?: string;
+}

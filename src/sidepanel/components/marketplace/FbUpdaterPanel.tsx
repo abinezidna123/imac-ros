@@ -1,5 +1,6 @@
 import {
   Eraser,
+  FileCode2,
   Pause,
   Play,
   Plus,
@@ -32,6 +33,17 @@ export interface FbUpdaterPanelProps {
   isAgentActive: boolean;
   isScanning: boolean;
   onScanSelling: (filterQuery?: string) => Promise<void>;
+  onRunRenewDialogLoop: (options: {
+    loopCount: number;
+    clicksPerLoop: number;
+    delaySec: number;
+    dryRun: boolean;
+  }) => Promise<void>;
+  onExportRenewLoopIim: (
+    loopCount: number,
+    delaySec: number,
+    clicksPerLoop: number,
+  ) => Promise<void>;
   onRunBulkAction: (
     mode: 'RENEW' | 'DELETE_AND_RELIST',
     filterQuery?: string,
@@ -56,6 +68,8 @@ export function FbUpdaterPanel({
   isAgentActive,
   isScanning,
   onScanSelling,
+  onRunRenewDialogLoop,
+  onExportRenewLoopIim,
   onRunBulkAction,
   onCreateTask,
   onResetTask,
@@ -66,6 +80,12 @@ export function FbUpdaterPanel({
   onPauseResume,
   onStop,
 }: FbUpdaterPanelProps) {
+  const [renewLoopCount, setRenewLoopCount] = useState(5);
+  const [renewClicksPerLoop, setRenewClicksPerLoop] = useState(20);
+  const [renewDelaySec, setRenewDelaySec] = useState(3);
+  const [renewDryRun, setRenewDryRun] = useState(false);
+  const [showLoopProgress, setShowLoopProgress] = useState(false);
+
   const [quickFilter, setQuickFilter] = useState('');
 
   const [action, setAction] = useState<FbUpdateActionType>('RENEW');
@@ -168,9 +188,237 @@ export function FbUpdaterPanel({
   };
 
   const trimmedQuickFilter = quickFilter.trim() || undefined;
+  const isRenewLoopProgressVisible =
+    showLoopProgress &&
+    progress.mode === 'updating' &&
+    progress.totalItems > 0 &&
+    progress.currentLabel.startsWith('Loop ');
+  const renewLoopPercent = isRenewLoopProgressVisible
+    ? Math.min(100, Math.round((progress.currentIndex / progress.totalItems) * 100))
+    : 0;
 
   return (
     <div className="divide-y divide-slate-200 dark:divide-zinc-800">
+      {/* Perbarui Cepat (Loop /marketplace/selling/renew_listings) */}
+      <section
+        aria-label="Perbarui Cepat (Loop)"
+        className="space-y-2.5 bg-white p-3 dark:bg-zinc-900/60"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
+            Perbarui Cepat (Loop)
+          </h3>
+          <span className="truncate font-mono text-[10px] text-slate-500 dark:text-zinc-400">
+            /selling/renew_listings
+          </span>
+        </div>
+
+        <p className="text-[11px] leading-snug text-slate-600 dark:text-zinc-400">
+          Reload halaman Perbarui Listing FB sesuai Jumlah Loop; tiap reload mengklik tombol Perbarui hingga {renewClicksPerLoop} listing.
+        </p>
+
+        <div className="grid grid-cols-3 gap-1.5">
+          <div className="min-w-0 space-y-1">
+            <label
+              htmlFor="fb-renew-loop-count"
+              className="block truncate text-[11px] font-medium text-slate-700 dark:text-zinc-300"
+            >
+              Jumlah Loop
+            </label>
+            <input
+              id="fb-renew-loop-count"
+              type="number"
+              min={1}
+              max={999}
+              value={renewLoopCount}
+              disabled={isAgentActive}
+              onChange={(e) => {
+                const parsed = Number.parseInt(e.target.value, 10);
+                if (!Number.isNaN(parsed)) {
+                  setRenewLoopCount(Math.min(999, Math.max(1, parsed)));
+                }
+              }}
+              className="h-8 w-full rounded border border-slate-200 bg-slate-50 px-2 font-mono text-xs text-slate-900 disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+            />
+          </div>
+
+          <div className="min-w-0 space-y-1">
+            <label
+              htmlFor="fb-renew-clicks-per-loop"
+              className="block truncate text-[11px] font-medium text-slate-700 dark:text-zinc-300"
+            >
+              Klik / Loop
+            </label>
+            <input
+              id="fb-renew-clicks-per-loop"
+              type="number"
+              min={1}
+              max={100}
+              value={renewClicksPerLoop}
+              disabled={isAgentActive}
+              onChange={(e) => {
+                const parsed = Number.parseInt(e.target.value, 10);
+                if (!Number.isNaN(parsed)) {
+                  setRenewClicksPerLoop(Math.min(100, Math.max(1, parsed)));
+                }
+              }}
+              className="h-8 w-full rounded border border-slate-200 bg-slate-50 px-2 font-mono text-xs text-slate-900 disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+            />
+          </div>
+
+          <div className="min-w-0 space-y-1">
+            <label
+              htmlFor="fb-renew-loop-delay"
+              className="block truncate text-[11px] font-medium text-slate-700 dark:text-zinc-300"
+            >
+              Jeda (detik)
+            </label>
+            <input
+              id="fb-renew-loop-delay"
+              type="number"
+              min={1}
+              max={60}
+              value={renewDelaySec}
+              disabled={isAgentActive}
+              onChange={(e) => {
+                const parsed = Number.parseInt(e.target.value, 10);
+                if (!Number.isNaN(parsed)) {
+                  setRenewDelaySec(Math.min(60, Math.max(1, parsed)));
+                }
+              }}
+              className="h-8 w-full rounded border border-slate-200 bg-slate-50 px-2 font-mono text-xs text-slate-900 disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {[1, 3, 5, 10].map((preset) => {
+            const active = renewLoopCount === preset;
+            return (
+              <button
+                key={preset}
+                type="button"
+                disabled={isAgentActive}
+                onClick={() => setRenewLoopCount(preset)}
+                className={`inline-flex h-6 items-center rounded border px-2 font-mono text-[11px] font-medium transition-colors disabled:opacity-50 ${
+                  active
+                    ? 'border-indigo-400 bg-indigo-50 text-indigo-800 dark:border-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-200'
+                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700'
+                }`}
+              >
+                {preset}x
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="grid grid-cols-3 gap-1.5">
+          <button
+            type="button"
+            disabled={isAgentActive || isScanning}
+            onClick={() => {
+              setShowLoopProgress(true);
+              void onRunRenewDialogLoop({
+                loopCount: renewLoopCount,
+                clicksPerLoop: renewClicksPerLoop,
+                delaySec: renewDelaySec,
+                dryRun: renewDryRun,
+              });
+            }}
+            className="inline-flex h-8 items-center justify-center gap-1 rounded-md bg-emerald-700 px-2 text-xs font-medium text-white hover:bg-emerald-800 active:bg-emerald-900 disabled:opacity-45"
+          >
+            <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+            <span className="truncate">Play Loop</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onPauseResume}
+            disabled={!isUpdaterRunning}
+            aria-label={isUpdaterPaused ? 'Lanjutkan Loop Perbarui' : 'Jeda Loop Perbarui'}
+            className="inline-flex h-8 items-center justify-center gap-1 rounded-md border border-slate-300 bg-white px-2 text-xs font-medium text-slate-800 hover:bg-slate-100 disabled:opacity-45 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
+          >
+            <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{isUpdaterPaused ? 'Lanjutkan' : 'Jeda'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onStop}
+            disabled={!isUpdaterRunning}
+            aria-label="Stop Loop Perbarui"
+            className="inline-flex h-8 items-center justify-center gap-1 rounded-md bg-rose-700 px-2 text-xs font-medium text-white hover:bg-rose-800 active:bg-rose-900 disabled:opacity-45"
+          >
+            <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+            <span>Stop</span>
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between gap-2">
+          <label
+            htmlFor="fb-renew-loop-dryrun"
+            className="inline-flex min-w-0 cursor-pointer items-center gap-1.5 text-[11px] font-medium text-slate-700 dark:text-zinc-300"
+          >
+            <input
+              id="fb-renew-loop-dryrun"
+              type="checkbox"
+              checked={renewDryRun}
+              disabled={isAgentActive}
+              onChange={(e) => setRenewDryRun(e.target.checked)}
+              className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 dark:border-zinc-600 dark:bg-zinc-800"
+            />
+            <span className="truncate">Simulasi (tanpa klik)</span>
+          </label>
+
+          <button
+            type="button"
+            onClick={() =>
+              void onExportRenewLoopIim(
+                renewLoopCount,
+                renewDelaySec,
+                renewClicksPerLoop,
+              )
+            }
+            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 text-[11px] font-medium text-slate-700 hover:bg-slate-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+          >
+            <FileCode2 className="h-3 w-3" aria-hidden="true" />
+            <span>Simpan .iim</span>
+          </button>
+        </div>
+
+        {isRenewLoopProgressVisible && (
+          <div className="space-y-1 pt-0.5">
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="truncate font-mono text-slate-700 dark:text-zinc-300">
+                {progress.currentLabel}
+              </span>
+              <span className="shrink-0 font-mono text-emerald-700 dark:text-emerald-400">
+                {progress.currentIndex}/{progress.totalItems} · ✓ {progress.succeeded}
+              </span>
+            </div>
+            <div
+              role="progressbar"
+              aria-valuenow={renewLoopPercent}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label="Progres Loop Perbarui"
+              className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-zinc-800"
+            >
+              <div
+                className={`h-full transition-[width] duration-150 ${
+                  progress.status === 'error'
+                    ? 'bg-rose-600'
+                    : progress.status === 'paused' || progress.status === 'guard_paused'
+                      ? 'bg-amber-500'
+                      : 'bg-emerald-600'
+                }`}
+                style={{ width: `${renewLoopPercent}%` }}
+              />
+            </div>
+          </div>
+        )}
+      </section>
+
       {/* Aksi Cepat Listing Saya (/marketplace/you/selling) */}
       <section className="space-y-2.5 bg-white p-3 dark:bg-zinc-900/60">
         <div className="flex items-center justify-between gap-2">

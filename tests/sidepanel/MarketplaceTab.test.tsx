@@ -408,6 +408,63 @@ describe('FB Marketplace Side Panel (Market Tab)', () => {
       });
     });
   });
+
+  it('runs Perbarui Cepat (Loop) with reload loopCount, default 20 clicksPerLoop, delay, and exports .iim macro', async () => {
+    const loopSpy = vi
+      .spyOn(FbMarketplaceUpdaterAgent.prototype, 'runRenewDialogLoop')
+      .mockResolvedValue({
+        mode: 'updating',
+        status: 'completed',
+        currentIndex: 200,
+        totalItems: 200,
+        currentLabel: 'Loop 10/10 · Klik 20/20',
+        succeeded: 200,
+        failed: 0,
+        skipped: 0,
+      });
+
+    render(<App />);
+    await screen.findByText('Demos');
+    fireEvent.click(screen.getByRole('tab', { name: 'Market' }));
+    await screen.findByText(/Lenovo ThinkPad X1 Carbon Gen 9/i);
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Perbarui Listing' }));
+
+    expect(screen.getByText('Perbarui Cepat (Loop)')).toBeInTheDocument();
+    expect(screen.getByLabelText('Klik / Loop')).toHaveValue(20);
+
+    fireEvent.click(screen.getByRole('button', { name: '10x' }));
+    fireEvent.change(screen.getByLabelText('Jeda (detik)'), {
+      target: { value: '5' },
+    });
+    fireEvent.click(screen.getByRole('checkbox', { name: /Simulasi/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Play Loop' }));
+
+    await waitFor(() => {
+      expect(loopSpy).toHaveBeenCalledWith(
+        { loopCount: 10, clicksPerLoop: 20, delaySec: 5, dryRun: true },
+        expect.objectContaining({ maxActionsPerRun: 20 }),
+      );
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Simpan \.iim/i }));
+
+    expect(
+      await screen.findByText(/FB_Renew_Loop_10x\.iim.*disimpan ke My Macros/i),
+    ).toBeInTheDocument();
+
+    await waitFor(async () => {
+      const macros = await listMacros();
+      const exported = macros.find((m) => m.name === 'FB_Renew_Loop_10x.iim');
+      expect(exported).toBeDefined();
+      expect(exported?.content).toContain(FB_MARKETPLACE_URLS.RENEW_LISTINGS);
+      expect(exported?.content).toContain('WAIT SECONDS=5');
+      expect(exported?.content).toContain('Loop 10/10');
+    });
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Play' }));
+    expect(screen.getAllByText('FB_Renew_Loop_10x.iim').length).toBeGreaterThanOrEqual(1);
+  });
 });
 
 describe('fb-adapter', () => {
@@ -537,6 +594,28 @@ describe('fb-adapter', () => {
     expect(sent).toContainEqual({
       type: 'URL_GOTO',
       url: 'http://127.0.0.1:41234/marketplace/create/item',
+      timeoutPageSec: undefined,
+    });
+
+    // 3. On local /marketplace/selling/renew_listings, navigate with forceReload sends NAV_REFRESH;
+    //    when on another page, forceReload navigates via URL_GOTO.
+    sent.length = 0;
+    currentTabUrl =
+      'http://127.0.0.1:41234/marketplace/selling/renew_listings/?is_routable_dialog=true';
+    await adapter.navigate(FB_MARKETPLACE_URLS.RENEW_LISTINGS, undefined, {
+      forceReload: true,
+    });
+    expect(sent.some((m) => m.type === 'NAV_REFRESH')).toBe(true);
+    expect(sent.some((m) => m.type === 'URL_GOTO')).toBe(false);
+
+    sent.length = 0;
+    currentTabUrl = 'http://127.0.0.1:41234/marketplace/you/selling';
+    await adapter.navigate(FB_MARKETPLACE_URLS.RENEW_LISTINGS, undefined, {
+      forceReload: true,
+    });
+    expect(sent).toContainEqual({
+      type: 'URL_GOTO',
+      url: 'http://127.0.0.1:41234/marketplace/selling/renew_listings/?is_routable_dialog=true',
       timeoutPageSec: undefined,
     });
   });

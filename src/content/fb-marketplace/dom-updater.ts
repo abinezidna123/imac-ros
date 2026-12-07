@@ -18,7 +18,9 @@ import {
   FIELD_LABELS,
   findButtonOrMenuItemByLabels,
   findFieldByLabels,
+  isElementEnabled,
   isElementVisible,
+  normalizeLabel,
   setReactTextValue,
   sleepJitter,
 } from './locators';
@@ -36,6 +38,10 @@ export type BulkRenewOrRelistAction = Extract<
 export type SingleListingUpdateAction = Extract<
   FbMarketplaceContentAction,
   { kind: 'UPDATE_SINGLE_LISTING' }
+>;
+export type RenewNextDialogListingAction = Extract<
+  FbMarketplaceContentAction,
+  { kind: 'RENEW_NEXT_DIALOG_LISTING' }
 >;
 
 export async function scanSellingListings(
@@ -541,5 +547,277 @@ export async function runSingleListingUpdate(
     processedCount: 1,
     processedTitles: [matched.parsed.title],
     outcome: 'updated',
+  };
+}
+
+const RENEW_DIALOG_EXACT_LABELS = new Set([
+  'perbarui',
+  'perbarui tawaran',
+  'perbarui listing',
+  'renew',
+  'renew listing',
+]);
+
+const RENEW_CANDIDATE_SELECTOR =
+  'div[aria-label], button, [role="button"], a[role="button"]';
+
+let activeRenewRunId = '';
+let clickedRenewButtons = new WeakMap<HTMLElement, string>();
+
+function collectMatchingRenewButtons(root: Document | Element): HTMLElement[] {
+  const candidates = Array.from(
+    root.querySelectorAll<HTMLElement>(RENEW_CANDIDATE_SELECTOR),
+  );
+  const matched: HTMLElement[] = [];
+
+  for (const el of candidates) {
+    if (!isElementVisible(el) || !isElementEnabled(el)) {
+      continue;
+    }
+
+    const ariaLabel = el.getAttribute('aria-label');
+    const hasAriaMatch = Boolean(
+      ariaLabel &&
+        ariaLabel.trim() &&
+        RENEW_DIALOG_EXACT_LABELS.has(normalizeLabel(ariaLabel)),
+    );
+
+    const tag = el.tagName.toUpperCase();
+    const role = (el.getAttribute('role') || '').toLowerCase();
+    const hasTextMatch =
+      (!ariaLabel || !ariaLabel.trim()) &&
+      (tag === 'BUTTON' || role === 'button') &&
+      RENEW_DIALOG_EXACT_LABELS.has(normalizeLabel(el.textContent));
+
+    if (!hasAriaMatch && !hasTextMatch) {
+      continue;
+    }
+
+    if (matched.some((prev) => prev.contains(el))) {
+      continue;
+    }
+
+    matched.push(el);
+  }
+
+  return matched;
+}
+
+function resolveRenewDialogScope(doc: Document): {
+  scopeRoot: Element | null;
+  buttons: HTMLElement[];
+} {
+  const dialogs = Array.from(
+    doc.querySelectorAll<HTMLElement>(
+      '[role="dialog"], [role="alertdialog"], dialog[open]',
+    ),
+  ).filter((dialog) => isElementVisible(dialog));
+
+  for (let i = dialogs.length - 1; i >= 0; i -= 1) {
+    const dialog = dialogs[i];
+    const buttons = collectMatchingRenewButtons(dialog);
+    if (buttons.length > 0) {
+      return { scopeRoot: dialog, buttons };
+    }
+  }
+
+  return {
+    scopeRoot: null,
+    buttons: collectMatchingRenewButtons(doc),
+  };
+}
+
+/**
+ * Finds visible, enabled "Perbarui" / "Renew" buttons in the active
+ * Facebook Marketplace renew listings dialog (or falls back to the page).
+ */
+export function findRenewDialogButtons(
+  doc: Document = document,
+): HTMLElement[] {
+  return resolveRenewDialogScope(doc).buttons;
+}
+
+function extractTextExcludingElement(root: Element, excluded: Element): string {
+  const chunks: string[] = [];
+  const walk = (node: Node): void => {
+    if (node === excluded) {
+      return;
+    }
+    if (node.nodeType === 3) {
+      const text = (node.textContent ?? '').trim();
+      if (text) {
+        chunks.push(text);
+      }
+      return;
+    }
+    if (node.nodeType !== 1) {
+      return;
+    }
+    for (const child of Array.from(node.childNodes)) {
+      walk(child);
+    }
+  };
+  walk(root);
+  return chunks.join(' ').replace(/\s+/g, ' ').trim();
+}
+
+function extractRenewRowLabel(
+  btn: HTMLElement,
+  stopAt: Element | null,
+): string {
+  const doc = btn.ownerDocument ?? document;
+  let rowContainer: Element | null = null;
+  let current: Element | null = btn.parentElement;
+
+  for (let depth = 0; current && depth < 5; depth += 1) {
+    if (
+      current === stopAt ||
+      current === doc.body ||
+      current === doc.documentElement
+    ) {
+      break;
+    }
+    const role = (current.getAttribute('role') || '').toLowerCase();
+    if (
+      role === 'dialog' ||
+      role === 'alertdialog' ||
+      current.tagName.toUpperCase() === 'DIALOG'
+    ) {
+      break;
+    }
+    if (collectMatchingRenewButtons(current).length > 1) {
+      break;
+    }
+    rowContainer = current;
+    current = current.parentElement;
+  }
+
+  if (!rowContainer) {
+    return '';
+  }
+
+  const label = extractTextExcludingElement(rowContainer, btn);
+  return label.length > 80 ? label.slice(0, 80) : label;
+}
+
+function scrollRenewScope(doc: Document, scopeRoot: Element | null): void {
+  const win = getWindowForDoc(doc);
+  try {
+    if (scopeRoot) {
+      const candidates = [
+        scopeRoot,
+        ...Array.from(scopeRoot.querySelectorAll<HTMLElement>('*')),
+      ];
+      for (const el of candidates) {
+        if (el.scrollHeight > el.clientHeight) {
+          el.scrollTop += 400;
+          return;
+        }
+      }
+    }
+    if (typeof win.scrollBy === 'function') {
+      win.scrollBy(0, 400);
+    }
+  } catch {
+    // JSDOM may not implement scrollBy or scroll measurements.
+  }
+}
+
+/**
+ * Clicks (or highlights in dry-run) the next unclicked "Perbarui" / "Renew"
+ * listing button inside the Marketplace renew_listings dialog.
+ */
+export async function runRenewNextDialogListing(
+  action: RenewNextDialogListingAction,
+  doc: Document = document,
+): Promise<FbMarketplaceContentResponse> {
+  if (action.runId !== activeRenewRunId) {
+    activeRenewRunId = action.runId;
+    clickedRenewButtons = new WeakMap<HTMLElement, string>();
+  }
+
+  const pickNextButton = (): {
+    button: HTMLElement;
+    scopeRoot: Element | null;
+    rowLabel: string;
+  } | null => {
+    const { scopeRoot, buttons } = resolveRenewDialogScope(doc);
+    if (action.dryRun) {
+      const target = buttons[action.dryRunIndex ?? 0];
+      if (!target) {
+        return null;
+      }
+      return {
+        button: target,
+        scopeRoot,
+        rowLabel: extractRenewRowLabel(target, scopeRoot),
+      };
+    }
+
+    for (const btn of buttons) {
+      const rowLabel = extractRenewRowLabel(btn, scopeRoot);
+      if (!clickedRenewButtons.has(btn) || clickedRenewButtons.get(btn) !== rowLabel) {
+        return { button: btn, scopeRoot, rowLabel };
+      }
+    }
+    return null;
+  };
+
+  let picked = pickNextButton();
+  const timeoutMs = Math.max(0, action.timeoutMs ?? 0);
+
+  if (!picked && timeoutMs > 0) {
+    const start = Date.now();
+    const deadline = start + timeoutMs;
+    const halfway = start + timeoutMs / 2;
+    let didScroll = false;
+
+    while (!picked && Date.now() < deadline) {
+      await sleepJitter(120, 180);
+      if (!didScroll && Date.now() >= halfway) {
+        didScroll = true;
+        const { scopeRoot } = resolveRenewDialogScope(doc);
+        scrollRenewScope(doc, scopeRoot);
+      }
+      picked = pickNextButton();
+    }
+  }
+
+  if (!picked) {
+    return {
+      ok: true,
+      outcome: 'skipped',
+      processedCount: 0,
+      processedTitles: [],
+    };
+  }
+
+  const { button: targetBtn, rowLabel } = picked;
+  try {
+    targetBtn.scrollIntoView?.({ block: 'center', behavior: 'instant' });
+  } catch {
+    // Ignore scrollIntoView failures in JSDOM or unsupported browsers.
+  }
+
+  highlightElement(targetBtn, 'replay', 500);
+  const displayTitle = rowLabel || 'Listing Marketplace';
+
+  if (action.dryRun) {
+    return {
+      ok: true,
+      outcome: 'review_ready',
+      processedCount: 1,
+      processedTitles: [displayTitle],
+    };
+  }
+
+  clickedRenewButtons.set(targetBtn, rowLabel);
+  performMouseClick(targetBtn);
+
+  return {
+    ok: true,
+    outcome: 'updated',
+    processedCount: 1,
+    processedTitles: [displayTitle],
   };
 }

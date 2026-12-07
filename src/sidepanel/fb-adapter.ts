@@ -55,7 +55,12 @@ function isMarketplaceOrGuardUrl(rawUrl: string | undefined): URL | null {
 
 async function resolveNavigationTarget(
   requestedUrl: string,
-): Promise<{ action: 'skip' } | { action: 'goto'; url: string }> {
+  forceReload = false,
+): Promise<
+  | { action: 'skip' }
+  | { action: 'refresh' }
+  | { action: 'goto'; url: string }
+> {
   const activeRes = await sendRuntimeMessage<{ url?: string } | null>({
     type: 'GET_ACTIVE_TAB',
   });
@@ -89,11 +94,23 @@ async function resolveNavigationTarget(
     }
 
     const finalParsed = new URL(resolvedUrl);
+    const lowerPath = finalParsed.pathname.toLowerCase();
     if (
+      forceReload &&
       activeParsed &&
       activeParsed.origin === finalParsed.origin &&
       activeParsed.pathname === finalParsed.pathname &&
-      finalParsed.pathname.toLowerCase().startsWith('/marketplace/you/selling')
+      activeParsed.search === finalParsed.search
+    ) {
+      return { action: 'refresh' };
+    }
+
+    if (
+      !forceReload &&
+      activeParsed &&
+      activeParsed.origin === finalParsed.origin &&
+      activeParsed.pathname === finalParsed.pathname &&
+      lowerPath.startsWith('/marketplace/you/selling')
     ) {
       await sendRuntimeMessage({ type: 'ENSURE_CONTENT_SCRIPT' });
       return { action: 'skip' };
@@ -113,11 +130,27 @@ export function createFbMarketplaceHostAdapter(
   callbacks: FbAdapterCallbacks,
 ): FbMarketplaceHostAdapter {
   return {
-    async navigate(url: string, timeoutPageSec?: number): Promise<void> {
+    async navigate(
+      url: string,
+      timeoutPageSec?: number,
+      options?: { forceReload?: boolean },
+    ): Promise<void> {
       let targetUrl = url;
       if (callbacks.resolveLocalOrGuardNavigation) {
-        const resolved = await resolveNavigationTarget(url);
+        const resolved = await resolveNavigationTarget(url, options?.forceReload);
         if (resolved.action === 'skip') {
+          return;
+        }
+        if (resolved.action === 'refresh') {
+          const refreshRes = await sendRuntimeMessage({
+            type: 'NAV_REFRESH',
+            timeoutPageSec,
+          });
+          if (!refreshRes.ok) {
+            throw new Error(
+              refreshRes.error || `Gagal memuat ulang halaman (${url}).`,
+            );
+          }
           return;
         }
         targetUrl = resolved.url;

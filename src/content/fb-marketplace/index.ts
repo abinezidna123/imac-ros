@@ -9,8 +9,10 @@ import {
 } from './dom-poster';
 import {
   findListingCards,
+  findRenewDialogButtons,
   parseListingCard,
   runBulkRenewOrRelist,
+  runRenewNextDialogListing,
   runSingleListingUpdate,
   scanSellingListings,
 } from './dom-updater';
@@ -24,9 +26,11 @@ export {
   uploadMarketplacePhotos,
   fillMarketplaceCreateForm,
   findListingCards,
+  findRenewDialogButtons,
   parseListingCard,
   scanSellingListings,
   runBulkRenewOrRelist,
+  runRenewNextDialogListing,
   runSingleListingUpdate,
 };
 
@@ -60,6 +64,10 @@ export async function executeFbMarketplaceAction(
 
       case 'UPDATE_SINGLE_LISTING': {
         return await runSingleListingUpdate(action, doc);
+      }
+
+      case 'RENEW_NEXT_DIALOG_LISTING': {
+        return await runRenewNextDialogListing(action, doc);
       }
 
       default: {
