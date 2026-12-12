@@ -43,6 +43,10 @@ export type RenewNextDialogListingAction = Extract<
   FbMarketplaceContentAction,
   { kind: 'RENEW_NEXT_DIALOG_LISTING' }
 >;
+export type CapturePublishedLinkAction = Extract<
+  FbMarketplaceContentAction,
+  { kind: 'CAPTURE_PUBLISHED_LINK' }
+>;
 
 export async function scanSellingListings(
   action: ScanSellingAction,
@@ -819,5 +823,85 @@ export async function runRenewNextDialogListing(
     outcome: 'updated',
     processedCount: 1,
     processedTitles: [displayTitle],
+  };
+}
+
+function toAbsoluteUrl(raw: string, doc: Document): string {
+  if (/^https?:\/\//i.test(raw)) {
+    return raw;
+  }
+  try {
+    const base = doc.defaultView?.location?.href ?? 'https://www.facebook.com';
+    return new URL(raw, base).toString();
+  } catch {
+    return raw;
+  }
+}
+
+/**
+ * Finds the public Marketplace link for a listing that was just published.
+ * Prefers an exact/normalized title match on the selling dashboard and falls
+ * back to the first listing link available on the page.
+ */
+export async function capturePublishedListingLink(
+  action: CapturePublishedLinkAction,
+  doc: Document = document,
+): Promise<FbMarketplaceContentResponse> {
+  const wanted = normalizeLabel(action.title);
+  const cards = findListingCards(doc);
+  let fallbackUrl: string | undefined;
+
+  for (let i = 0; i < cards.length; i += 1) {
+    const parsed = parseListingCard(cards[i], i);
+    if (!parsed.listingUrl) {
+      continue;
+    }
+    const absoluteUrl = toAbsoluteUrl(parsed.listingUrl, doc);
+    if (wanted && normalizeLabel(parsed.title).includes(wanted)) {
+      return {
+        ok: true,
+        publishedUrl: absoluteUrl,
+        processedCount: 1,
+        processedTitles: [parsed.title],
+      };
+    }
+    if (!fallbackUrl) {
+      fallbackUrl = absoluteUrl;
+    }
+  }
+
+  if (!fallbackUrl) {
+    const anchors = Array.from(
+      doc.querySelectorAll<HTMLAnchorElement>('a[href*="/marketplace/item/"]'),
+    );
+    for (const anchor of anchors) {
+      if (!isElementVisible(anchor)) {
+        continue;
+      }
+      const href = anchor.getAttribute('href');
+      if (!href) {
+        continue;
+      }
+      const text = normalizeLabel(anchor.textContent);
+      if (wanted && text.includes(wanted)) {
+        return {
+          ok: true,
+          publishedUrl: toAbsoluteUrl(anchor.href || href, doc),
+          processedCount: 1,
+        };
+      }
+      if (!fallbackUrl) {
+        fallbackUrl = toAbsoluteUrl(anchor.href || href, doc);
+      }
+    }
+  }
+
+  if (fallbackUrl) {
+    return { ok: true, publishedUrl: fallbackUrl, processedCount: 1 };
+  }
+
+  return {
+    ok: false,
+    error: `Tautan listing "${action.title}" tidak ditemukan di halaman.`,
   };
 }

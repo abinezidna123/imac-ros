@@ -39,6 +39,8 @@ export interface FbMarketplaceListingDraft {
   tags: string[];
   sku?: string;
   availability: FbListingAvailability;
+  targetGroups?: string[];
+  publishedUrl?: string;
   photoIds: string[];
   status: FbPostingStatus;
   lastError?: string;
@@ -94,6 +96,7 @@ export interface FbAgentSettings {
   maxActionsPerRun: number;
   dryRun: boolean;
   languageHint: 'auto' | 'id' | 'en';
+  capturePublishedLink?: boolean;
 }
 
 export interface FbPageGuardResult {
@@ -146,6 +149,13 @@ export type FbMarketplaceContentAction =
       maxDelayMs: number;
       languageHint: 'auto' | 'id' | 'en';
     }
+  | {
+      kind: 'CAPTURE_PUBLISHED_LINK';
+      title: string;
+      minDelayMs: number;
+      maxDelayMs: number;
+      languageHint: 'auto' | 'id' | 'en';
+    }
   | { kind: 'SCAN_SELLING_LISTINGS'; maxScrolls?: number; filterQuery?: string }
   | {
       kind: 'RENEW_OR_RELIST_LISTINGS';
@@ -179,6 +189,7 @@ export interface FbMarketplaceContentResponse {
   listings?: FbDetectedListing[];
   processedCount?: number;
   processedTitles?: string[];
+  publishedUrl?: string;
   error?: string;
 }
 
@@ -215,6 +226,7 @@ export const DEFAULT_FB_AGENT_SETTINGS: FbAgentSettings = {
   maxActionsPerRun: 20,
   dryRun: true,
   languageHint: 'auto',
+  capturePublishedLink: false,
 };
 
 const FB_SEED_TIMESTAMP = 1700000000000;

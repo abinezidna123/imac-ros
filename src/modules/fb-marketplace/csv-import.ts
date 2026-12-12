@@ -1,4 +1,4 @@
-import { parseCsv } from '../../engine/csv';
+import { parseCsv, serializeCsvRow } from '../../engine/csv';
 import {
   FB_MARKETPLACE_URLS,
   type FbListingAvailability,
@@ -49,6 +49,7 @@ const LISTING_COLUMN_ALIASES = {
   tags: ['tags', 'tag', 'label'],
   sku: ['sku', 'kode_sku', 'kode'],
   availability: ['availability', 'ketersediaan', 'stok'],
+  targetGroups: ['target_groups', 'target_grup', 'groups', 'grup', 'grup_fb'],
 } as const;
 
 const CONDITION_MAP: Record<string, FbListingCondition> = {
@@ -156,6 +157,13 @@ export function parseListingsCsv(
           .filter((tag) => tag.length > 0)
       : [];
     const sku = readCell(row, cols.sku).trim();
+    const rawGroups = readCell(row, cols.targetGroups);
+    const targetGroups = rawGroups
+      ? rawGroups
+          .split(/[,;|]/)
+          .map((group) => group.trim())
+          .filter((group) => group.length > 0)
+      : [];
 
     const item: FbListingCreateInput = {
       title,
@@ -167,6 +175,9 @@ export function parseListingsCsv(
       tags,
       availability: normalizeAvailability(readCell(row, cols.availability)),
     };
+    if (targetGroups.length > 0) {
+      item.targetGroups = targetGroups;
+    }
     if (sku) {
       item.sku = sku;
     }
@@ -321,6 +332,13 @@ export function exportListingToIim(draft: FbMarketplaceListingDraft): string {
   if (safeTags) {
     lines.push(`' Tags: ${safeTags}`);
   }
+  const safeGroups = (draft.targetGroups ?? [])
+    .map(sanitizeComment)
+    .filter(Boolean)
+    .join(', ');
+  if (safeGroups) {
+    lines.push(`' Target Groups: ${safeGroups}`);
+  }
   if (draft.sku) {
     lines.push(`' SKU: ${sanitizeComment(draft.sku)}`);
   }
@@ -341,6 +359,57 @@ export function exportListingToIim(draft: FbMarketplaceListingDraft): string {
     'WAIT SECONDS=1',
   );
 
+  return lines.join('\n');
+}
+
+/**
+ * Serializes Marketplace listing drafts (including published URLs and target groups)
+ * into an RFC-4180 CSV document.
+ */
+export function formatListingsToCsv(
+  drafts: FbMarketplaceListingDraft[],
+): string {
+  if (drafts.length === 0) {
+    return '';
+  }
+
+  const headers = [
+    'title',
+    'price',
+    'category',
+    'condition',
+    'description',
+    'location',
+    'tags',
+    'sku',
+    'availability',
+    'target_groups',
+    'status',
+    'published_url',
+  ];
+
+  const lines = [serializeCsvRow(headers, ',')];
+  for (const draft of drafts) {
+    lines.push(
+      serializeCsvRow(
+        [
+          draft.title,
+          draft.price,
+          draft.category,
+          draft.condition,
+          draft.description,
+          draft.location,
+          draft.tags.join('; '),
+          draft.sku ?? '',
+          draft.availability,
+          (draft.targetGroups ?? []).join('; '),
+          draft.status,
+          draft.publishedUrl ?? '',
+        ],
+        ',',
+      ),
+    );
+  }
   return lines.join('\n');
 }
 

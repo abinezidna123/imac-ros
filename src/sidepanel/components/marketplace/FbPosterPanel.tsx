@@ -1,6 +1,8 @@
 import {
+  Download,
   FileCode2,
   Image as ImageIcon,
+  Link as LinkIcon,
   Pause,
   Pencil,
   Play,
@@ -11,7 +13,10 @@ import {
   Upload,
 } from 'lucide-react';
 import { type ChangeEvent, useRef, useState } from 'react';
-import { parseListingsCsv } from '../../../modules/fb-marketplace';
+import {
+  formatListingsToCsv,
+  parseListingsCsv,
+} from '../../../modules/fb-marketplace';
 import type {
   FbAgentProgress,
   FbAgentSettings,
@@ -21,6 +26,7 @@ import type {
   FbListingCreateInput,
   FbListingUpdatePatch,
 } from '../../../shared/fb-storage';
+import { downloadTextFile } from '../../utils/csv-export';
 import { FbListingForm } from './FbListingForm';
 import { POSTING_STATUS_META, formatRupiah } from './types';
 
@@ -38,6 +44,7 @@ export interface FbPosterPanelProps {
   ) => Promise<void>;
   onExportIim: (draft: FbMarketplaceListingDraft) => Promise<void>;
   onToggleDryRun: (dryRun: boolean) => Promise<void>;
+  onToggleCaptureLink: (capture: boolean) => Promise<void>;
   onStartPosting: () => void;
   onPauseResume: () => void;
   onStop: () => void;
@@ -54,6 +61,7 @@ export function FbPosterPanel({
   onBulkImportListings,
   onExportIim,
   onToggleDryRun,
+  onToggleCaptureLink,
   onStartPosting,
   onPauseResume,
   onStop,
@@ -112,6 +120,14 @@ export function FbPosterPanel({
     }
   };
 
+  const handleCsvExport = () => {
+    if (listings.length === 0) {
+      return;
+    }
+    const stamp = new Date().toISOString().slice(0, 10);
+    downloadTextFile(`fb-listings-${stamp}.csv`, formatListingsToCsv(listings));
+  };
+
   return (
     <div className="divide-y divide-slate-200 dark:divide-zinc-800">
       {/* Toolbar & Kontrol Agen Posting */}
@@ -134,6 +150,16 @@ export function FbPosterPanel({
             >
               <Upload className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Impor CSV</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleCsvExport}
+              disabled={listings.length === 0}
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-45 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Ekspor CSV</span>
             </button>
 
             <input
@@ -165,6 +191,24 @@ export function FbPosterPanel({
               aria-hidden="true"
             />
             <span>{settings.dryRun ? 'Dry-Run: Review dulu' : 'Auto-Publish'}</span>
+          </button>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={settings.capturePublishedLink ?? false}
+            aria-label="Simpan link listing otomatis"
+            onClick={() =>
+              void onToggleCaptureLink(!(settings.capturePublishedLink ?? false))
+            }
+            className={`inline-flex h-7 items-center gap-1 rounded-full border px-2 text-[11px] font-medium transition-colors ${
+              settings.capturePublishedLink
+                ? 'border-indigo-300 bg-indigo-50 text-indigo-800 dark:border-indigo-800/70 dark:bg-indigo-950/60 dark:text-indigo-200'
+                : 'border-slate-300 bg-white text-slate-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400'
+            }`}
+          >
+            <LinkIcon className="h-3 w-3" aria-hidden="true" />
+            <span>Simpan link</span>
           </button>
         </div>
 

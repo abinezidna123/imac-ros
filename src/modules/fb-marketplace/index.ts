@@ -40,6 +40,17 @@ export { FbMarketplaceUpdaterAgent } from './updater-agent';
 export {
   exportListingToIim,
   exportRenewLoopToIim,
+  formatListingsToCsv,
   parseListingsCsv,
   parseUpdateTasksCsv,
 } from './csv-import';
+export {
+  expandVariationTemplate,
+  generateListingVariations,
+  parseVariationLines,
+} from './variation-generator';
+export type {
+  FbVariationConfig,
+  FbVariationPhotoPool,
+  FbVariationResult,
+} from './variation-generator';

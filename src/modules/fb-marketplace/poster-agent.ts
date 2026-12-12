@@ -176,6 +176,39 @@ export class FbMarketplacePosterAgent {
           });
           this.runtime.updateProgress({ succeeded });
           this.runtime.log('success', `Published listing "${draft.title}".`);
+
+          if (settings.capturePublishedLink) {
+            try {
+              const captureRes = await this.adapter.execAction({
+                kind: 'CAPTURE_PUBLISHED_LINK',
+                title: draft.title,
+                minDelayMs: settings.minActionDelayMs,
+                maxDelayMs: settings.maxActionDelayMs,
+                languageHint: settings.languageHint,
+              });
+              if (captureRes.ok && captureRes.publishedUrl) {
+                await callbacks?.onDraftUpdated?.(draft.id, {
+                  publishedUrl: captureRes.publishedUrl,
+                });
+                this.runtime.log(
+                  'info',
+                  `Captured link for "${draft.title}": ${captureRes.publishedUrl}`,
+                );
+              } else {
+                this.runtime.log(
+                  'warn',
+                  `Could not capture link for "${draft.title}": ${captureRes.error ?? 'not found'}`,
+                );
+              }
+            } catch (captureErr) {
+              const message =
+                captureErr instanceof Error ? captureErr.message : String(captureErr);
+              this.runtime.log(
+                'warn',
+                `Could not capture link for "${draft.title}": ${message}`,
+              );
+            }
+          }
         }
       } catch (err) {
         if (this.runtime.isStopped() && !formDispatched) {

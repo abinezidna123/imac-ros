@@ -8,7 +8,7 @@ import type {
   FbUpdateTaskStatus,
 } from '../../../shared/fb-marketplace';
 
-export type MarketplaceSubTab = 'poster' | 'updater';
+export type MarketplaceSubTab = 'poster' | 'updater' | 'variation';
 
 export interface StatusBadgeMeta {
   label: string;
@@ -45,6 +45,7 @@ export const AVAILABILITY_OPTIONS: Array<{
 ];
 
 export const CATEGORY_SUGGESTIONS: string[] = [
+  'Lain-lain',
   'Elektronik & Komputer',
   'Handphone & Aksesoris',
   'Perabotan',

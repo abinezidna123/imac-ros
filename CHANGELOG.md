@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.1.2] — 2026-12-12
+
+### Added
+- **Generator Variasi Listing** (`FbVariationPanel.tsx`, `variation-generator.ts`): New **Generator** sub-tab in the Marketplace view that turns one listing template into many variants at once.
+  - Title patterns and description templates with `{n}`, `{kota}`/`{lokasi}`, `{judul}`, and `{harga}` tokens.
+  - Unique title × location combinations, shuffled deterministically from a fixed seed so previews are reproducible.
+  - Rotating description templates and gallery photo order per variant.
+  - Unique cover image per variant from a cover pool, with warnings when the pool is too small.
+  - One-click cover generation from a single photo (`cover-variants.ts`): zoom, flip, slight rotation, and colour grading via canvas.
+  - SKU auto-numbering (`PREFIX-01`, `PREFIX-02`, …), tags, target groups, condition, and availability applied to every variant.
+  - Live preview with cover thumbnails and actionable warnings before anything is queued.
+- **CSV export for listing drafts**: `Ekspor CSV` button in the poster toolbar using `formatListingsToCsv` (RFC-4180, includes `target_groups`, `status`, and `published_url`).
+- **Listing link toggle**: **Simpan link** switch in the poster toolbar (`capturePublishedLink`) stores the published Marketplace URL on each draft.
+- **Published-link capture**: New `CAPTURE_PUBLISHED_LINK` content action (`capturePublishedListingLink`) that finds a just-published listing URL by normalized title, with a first-listing fallback. Enable the **Simpan link** toggle to store it on the draft automatically after publishing.
+- **Tests** for the variation generator, template expansion, deterministic ordering, cover-variant plans, CSV serialization, and published-link capture.
+
+### Fixed
+- Removed the duplicated `formatListingsToCsv` implementation in `csv-import.ts` and restored the missing `serializeCsvRow` import.
+- Implemented the missing `CAPTURE_PUBLISHED_LINK` handler, fixing the `never` exhaustiveness error in the content script.
+
+---
+
 ## [0.1.1] — 2026-12-08
 
 ### Added

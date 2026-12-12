@@ -23,6 +23,8 @@ export interface FbListingCreateInput {
   tags?: string[];
   sku?: string;
   availability?: FbListingAvailability;
+  targetGroups?: string[];
+  publishedUrl?: string;
   photoIds?: string[];
   status?: FbPostingStatus;
   lastError?: string;
@@ -160,11 +162,24 @@ async function removeKeys(keys: string[]): Promise<void> {
   }
 }
 
-function normalizeTags(tags?: string[]): string[] {
-  if (!tags) {
+function normalizeStringList(values?: string[]): string[] {
+  if (!values) {
     return [];
   }
-  return tags.map((tag) => tag.trim()).filter((tag) => tag.length > 0);
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of values) {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      continue;
+    }
+    const key = trimmed.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(trimmed);
+    }
+  }
+  return result;
 }
 
 function buildListingDraft(
@@ -184,7 +199,7 @@ function buildListingDraft(
     condition: input.condition ?? 'NEW',
     description: input.description ?? '',
     location: input.location?.trim() ?? '',
-    tags: normalizeTags(input.tags),
+    tags: normalizeStringList(input.tags),
     availability: input.availability ?? 'SINGLE',
     photoIds: input.photoIds ? [...input.photoIds] : [],
     status: input.status ?? 'pending',
@@ -192,6 +207,13 @@ function buildListingDraft(
     updatedAt: now,
   };
 
+  const targetGroups = normalizeStringList(input.targetGroups);
+  if (targetGroups.length > 0) {
+    draft.targetGroups = targetGroups;
+  }
+  if (input.publishedUrl !== undefined && input.publishedUrl.trim().length > 0) {
+    draft.publishedUrl = input.publishedUrl.trim();
+  }
   if (input.sku !== undefined && input.sku.trim().length > 0) {
     draft.sku = input.sku.trim();
   }
@@ -335,7 +357,23 @@ export async function updateFbListing(
       target.location = patch.location.trim();
     }
     if (patch.tags !== undefined) {
-      target.tags = normalizeTags(patch.tags);
+      target.tags = normalizeStringList(patch.tags);
+    }
+    if ('targetGroups' in patch) {
+      const normalizedGroups = normalizeStringList(patch.targetGroups);
+      if (normalizedGroups.length > 0) {
+        target.targetGroups = normalizedGroups;
+      } else {
+        delete target.targetGroups;
+      }
+    }
+    if ('publishedUrl' in patch) {
+      const trimmedUrl = patch.publishedUrl?.trim();
+      if (trimmedUrl) {
+        target.publishedUrl = trimmedUrl;
+      } else {
+        delete target.publishedUrl;
+      }
     }
     if ('sku' in patch) {
       const trimmedSku = patch.sku?.trim();

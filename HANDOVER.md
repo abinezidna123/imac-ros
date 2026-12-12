@@ -5,12 +5,31 @@ This document helps another agent pick up and continue work on iMacRos, a Chrome
 ## Project Location
 
 - **Directory**: `/Users/abinezidna/projects/imac-ros`
-- **Git repo**: Initialized, on branch `main`, no remote yet
-- **Last commit**: `3f0e8ad` — "test(fb-marketplace): add Real Chrome E2E suite and integration fixes"
+- **Git repo**: Public on GitHub, branch `main` — https://github.com/abinezidna123/imac-ros
+- **Last commit**: run `git log -1 --oneline` for the current head
 
-## What Has Been Done
+## Latest: Generator Variasi Listing (v0.1.2)
 
-### Completed: Tutorial & Panduan Feature
+| Item | File | Status |
+|------|------|--------|
+| Variation generator (pure) | `src/modules/fb-marketplace/variation-generator.ts` | Done |
+| Cover variant canvas utility | `src/sidepanel/utils/cover-variants.ts` | Done |
+| Generator UI (Market → Generator) | `src/sidepanel/components/marketplace/FbVariationPanel.tsx` | Done |
+| CSV export (`formatListingsToCsv`) | `src/modules/fb-marketplace/csv-import.ts`, `FbPosterPanel.tsx` | Done |
+| Published-link capture | `src/content/fb-marketplace/dom-updater.ts`, `index.ts` | Done |
+| Unit tests | `tests/modules/fb-marketplace-variation.test.ts`, `tests/content/fb-marketplace.test.ts` | Done |
+
+How it works:
+
+- Title patterns × locations produce distinct combinations, shuffled by a deterministic seed.
+- `{n}`, `{kota}`/`{lokasi}`, `{judul}`, and `{harga}` tokens are expanded per variant.
+- Description templates and gallery photos rotate; each variant gets its own cover from the cover pool.
+- Cover variants can be generated from a single photo (zoom, flip, rotation, colour grading).
+- SKUs auto-number as `PREFIX-01`, `PREFIX-02`, and so on.
+
+All existing tests pass: **142/142 across 17 files**.
+
+## Earlier: Tutorial & Panduan Feature
 
 | Item | File | Status |
 |------|------|--------|
@@ -24,13 +43,11 @@ This document helps another agent pick up and continue work on iMacRos, a Chrome
 | Unit tests for utility | `tests/sidepanel/open-tutorial.test.ts` | Done |
 | E2E tests for tutorial | `tests/e2e/tutorial.e2e.mjs` | Done |
 
-All existing tests pass: **124/124**.
+### Known Gaps
 
-### Not Yet Done
-
-- **No commit yet**: All tutorial-related changes are still uncommitted in the working tree.
-- **No GitHub remote**: The repo is local-only; not pushed to GitHub.
-- **README**: Simplified README created but could be expanded with the full technical reference from the original README.
+- `targetGroups` can be set through the Generator and CSV import/export but is not yet editable in the single-listing form.
+- `.iim` export still treats photos, category, and condition as manual steps; the Poster Agent handles them automatically.
+- README is user-facing; deeper engine notes live in this handover and `CHANGELOG.md`.
 
 ## Commands
 
@@ -89,4 +106,4 @@ git push -u origin main
 
 Reach out to the previous maintainer if you need clarification on the `.iim` engine, Chrome MV3 internals, or the tutorial page content.
 
-Last updated: 2026-11-28
+Last updated: 2026-12-12

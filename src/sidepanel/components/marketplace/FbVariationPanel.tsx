@@ -1,0 +1,626 @@
+import {
+  Copy,
+  Image as ImageIcon,
+  Layers,
+  Plus,
+  Sparkles,
+  Trash2,
+  Upload,
+  Wand2,
+} from 'lucide-react';
+import { type ChangeEvent, useMemo, useRef, useState } from 'react';
+import {
+  generateListingVariations,
+  parseVariationLines,
+} from '../../../modules/fb-marketplace';
+import type {
+  FbListingAvailability,
+  FbListingCondition,
+  FbMarketplaceListingDraft,
+  FbPhotoPayload,
+} from '../../../shared/fb-marketplace';
+import type { FbListingCreateInput } from '../../../shared/fb-storage';
+import {
+  fileToPhotoPayload,
+  getPhotoPayloads,
+  savePhotoPayload,
+} from '../../../shared/media-store';
+import { generateCoverVariants } from '../../utils/cover-variants';
+import {
+  AVAILABILITY_OPTIONS,
+  CATEGORY_SUGGESTIONS,
+  CONDITION_OPTIONS,
+} from './types';
+
+export interface FbVariationPanelProps {
+  listings: FbMarketplaceListingDraft[];
+  onAddListings: (items: FbListingCreateInput[]) => Promise<void>;
+  onNotify: (message: string, tone?: 'success' | 'error') => void;
+}
+
+const MAX_POOL_PHOTOS = 30;
+
+function splitCsvInput(raw: string): string[] {
+  return raw
+    .split(/[,;|]/)
+    .map((value) => value.trim())
+    .filter((value) => value.length > 0);
+}
+
+export function FbVariationPanel({
+  listings,
+  onAddListings,
+  onNotify,
+}: FbVariationPanelProps) {
+  const [baseId, setBaseId] = useState('');
+
+  const [titlePatterns, setTitlePatterns] = useState('');
+  const [descriptionTemplates, setDescriptionTemplates] = useState('');
+  const [locations, setLocations] = useState('');
+  const [price, setPrice] = useState('');
+  const [category, setCategory] = useState('Lain-lain');
+  const [condition, setCondition] = useState<FbListingCondition>('NEW');
+  const [availability, setAvailability] =
+    useState<FbListingAvailability>('SINGLE');
+  const [tags, setTags] = useState('');
+  const [targetGroups, setTargetGroups] = useState('');
+  const [skuPrefix, setSkuPrefix] = useState('');
+  const [count, setCount] = useState('5');
+
+  const [covers, setCovers] = useState<FbPhotoPayload[]>([]);
+  const [gallery, setGallery] = useState<FbPhotoPayload[]>([]);
+  const [coverBaseId, setCoverBaseId] = useState('');
+  const [variantCount, setVariantCount] = useState('3');
+
+  const [preview, setPreview] = useState<FbListingCreateInput[]>([]);
+  const [warnings, setWarnings] = useState<string[]>([]);
+  const [isWorking, setIsWorking] = useState(false);
+
+  const coverInputRef = useRef<HTMLInputElement | null>(null);
+  const galleryInputRef = useRef<HTMLInputElement | null>(null);
+
+  const coverPreviewById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const photo of covers) {
+      map.set(photo.id, photo.dataUrl);
+    }
+    return map;
+  }, [covers]);
+
+  const applyTemplate = async (id: string) => {
+    setBaseId(id);
+    const draft = listings.find((item) => item.id === id);
+    if (!draft) {
+      return;
+    }
+    setTitlePatterns(draft.title);
+    setDescriptionTemplates(draft.description);
+    setLocations((prev) => prev || draft.location);
+    setPrice(draft.price);
+    setCategory(draft.category);
+    setCondition(draft.condition);
+    setAvailability(draft.availability);
+    setTags(draft.tags.join(', '));
+    setTargetGroups((draft.targetGroups ?? []).join(', '));
+    setSkuPrefix(draft.sku ?? '');
+
+    if (draft.photoIds.length > 0) {
+      const payloads = await getPhotoPayloads(draft.photoIds);
+      if (payloads.length > 0) {
+        setCovers([payloads[0]]);
+        setGallery(payloads.slice(1));
+        setCoverBaseId(payloads[0].id);
+      }
+    }
+    onNotify('Template diambil dari listing terpilih.', 'success');
+  };
+
+  const handlePhotoUpload = async (
+    event: ChangeEvent<HTMLInputElement>,
+    target: 'cover' | 'gallery',
+  ) => {
+    const files = Array.from(event.target.files ?? []);
+    if (files.length === 0) {
+      return;
+    }
+    setIsWorking(true);
+    try {
+      const added: FbPhotoPayload[] = [];
+      for (const file of files) {
+        const payload = await fileToPhotoPayload(file);
+        await savePhotoPayload(payload);
+        added.push(payload);
+      }
+      if (target === 'cover') {
+        setCovers((prev) => [...prev, ...added].slice(0, MAX_POOL_PHOTOS));
+        if (!coverBaseId && added[0]) {
+          setCoverBaseId(added[0].id);
+        }
+      } else {
+        setGallery((prev) => [...prev, ...added].slice(0, MAX_POOL_PHOTOS));
+      }
+      onNotify(`${added.length} foto ditambahkan ke ${target === 'cover' ? 'cover' : 'galeri'}.`, 'success');
+    } catch (error) {
+      onNotify(
+        error instanceof Error ? error.message : 'Gagal menambahkan foto.',
+        'error',
+      );
+    } finally {
+      setIsWorking(false);
+      event.target.value = '';
+    }
+  };
+
+  const removePhoto = async (id: string, target: 'cover' | 'gallery') => {
+    if (target === 'cover') {
+      setCovers((prev) => prev.filter((photo) => photo.id !== id));
+      if (coverBaseId === id) {
+        setCoverBaseId('');
+      }
+    } else {
+      setGallery((prev) => prev.filter((photo) => photo.id !== id));
+    }
+  };
+
+  const handleGenerateCovers = async () => {
+    const base = covers.find((photo) => photo.id === coverBaseId);
+    if (!base) {
+      onNotify('Pilih satu foto cover sebagai dasar variasi.', 'error');
+      return;
+    }
+    setIsWorking(true);
+    try {
+      const variants = await generateCoverVariants(
+        base,
+        Math.min(20, Math.max(1, Number(variantCount) || 1)),
+      );
+      for (const variant of variants) {
+        await savePhotoPayload(variant);
+      }
+      setCovers((prev) => [...prev, ...variants].slice(0, MAX_POOL_PHOTOS));
+      onNotify(`${variants.length} variasi cover unik dibuat dari "${base.name}".`, 'success');
+    } catch (error) {
+      onNotify(
+        error instanceof Error ? error.message : 'Gagal membuat variasi cover.',
+        'error',
+      );
+    } finally {
+      setIsWorking(false);
+    }
+  };
+
+  const handleGenerate = async () => {
+    const config = {
+      count: Number(count) || 0,
+      price,
+      category,
+      condition,
+      availability,
+      tags: splitCsvInput(tags),
+      targetGroups: splitCsvInput(targetGroups),
+      skuPrefix,
+      titlePatterns: parseVariationLines(titlePatterns),
+      descriptionTemplates: parseVariationLines(descriptionTemplates),
+      locations: parseVariationLines(locations),
+      photos: {
+        coverPhotoIds: covers.map((photo) => photo.id),
+        galleryPhotoIds: gallery.map((photo) => photo.id),
+      },
+    };
+
+    const result = generateListingVariations(config);
+    setWarnings(result.warnings);
+    if (result.items.length === 0) {
+      onNotify(result.warnings[0] ?? 'Tidak ada variasi yang dibuat.', 'error');
+      return;
+    }
+
+    setIsWorking(true);
+    try {
+      await onAddListings(result.items);
+      setPreview(result.items);
+      onNotify(
+        `Berhasil menambahkan ${result.items.length} variasi ke antrean posting.`,
+        'success',
+      );
+    } catch (error) {
+      onNotify(
+        error instanceof Error ? error.message : 'Gagal menambahkan variasi.',
+        'error',
+      );
+    } finally {
+      setIsWorking(false);
+    }
+  };
+
+  return (
+    <div className="divide-y divide-slate-200 dark:divide-zinc-800">
+      <section className="space-y-2.5 bg-white p-3 dark:bg-zinc-900/60">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-zinc-100">
+              <Sparkles className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
+              Generator Variasi Listing
+            </h3>
+            <p className="mt-0.5 text-[11px] leading-snug text-slate-600 dark:text-zinc-400">
+              Buat banyak judul, deskripsi, lokasi, dan cover unik dari satu template.
+            </p>
+          </div>
+          <Layers className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+        </div>
+
+        <label className="block space-y-1">
+          <span className="text-[11px] font-medium text-slate-700 dark:text-zinc-300">
+            Ambil template dari listing
+          </span>
+          <select
+            value={baseId}
+            onChange={(event) => void applyTemplate(event.target.value)}
+            className="h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-xs text-slate-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+          >
+            <option value="">— Pilih listing sebagai dasar —</option>
+            {listings.map((draft) => (
+              <option key={draft.id} value={draft.id}>
+                {draft.title}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <div className="grid grid-cols-2 gap-1.5">
+          <label className="space-y-1">
+            <span className="text-[11px] font-medium text-slate-700 dark:text-zinc-300">Harga (Rp)</span>
+            <input
+              type="text"
+              inputMode="numeric"
+              value={price}
+              onChange={(event) => setPrice(event.target.value)}
+              placeholder="590000000"
+              className="h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-xs dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="text-[11px] font-medium text-slate-700 dark:text-zinc-300">Jumlah variasi</span>
+            <input
+              type="number"
+              min={1}
+              max={100}
+              value={count}
+              onChange={(event) => setCount(event.target.value)}
+              className="h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-xs dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+            />
+          </label>
+        </div>
+
+        <div className="grid grid-cols-2 gap-1.5">
+          <label className="space-y-1">
+            <span className="text-[11px] font-medium text-slate-700 dark:text-zinc-300">Kategori</span>
+            <input
+              type="text"
+              list="fb-variation-categories"
+              value={category}
+              onChange={(event) => setCategory(event.target.value)}
+              className="h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-xs dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+            />
+            <datalist id="fb-variation-categories">
+              {CATEGORY_SUGGESTIONS.map((item) => (
+                <option key={item} value={item} />
+              ))}
+            </datalist>
+          </label>
+          <label className="space-y-1">
+            <span className="text-[11px] font-medium text-slate-700 dark:text-zinc-300">Kondisi</span>
+            <select
+              value={condition}
+              onChange={(event) => setCondition(event.target.value as FbListingCondition)}
+              className="h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-xs dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+            >
+              {CONDITION_OPTIONS.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <div className="grid grid-cols-2 gap-1.5">
+          <label className="space-y-1">
+            <span className="text-[11px] font-medium text-slate-700 dark:text-zinc-300">Ketersediaan</span>
+            <select
+              value={availability}
+              onChange={(event) => setAvailability(event.target.value as FbListingAvailability)}
+              className="h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-xs dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+            >
+              {AVAILABILITY_OPTIONS.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="space-y-1">
+            <span className="text-[11px] font-medium text-slate-700 dark:text-zinc-300">Prefix SKU</span>
+            <input
+              type="text"
+              value={skuPrefix}
+              onChange={(event) => setSkuPrefix(event.target.value)}
+              placeholder="RUMAH-PWT"
+              className="h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-xs dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+            />
+          </label>
+        </div>
+
+        <label className="block space-y-1">
+          <span className="text-[11px] font-medium text-slate-700 dark:text-zinc-300">
+            Pola judul <span className="font-normal text-slate-500 dark:text-zinc-500">(satu per baris · token {'{n}'} {'{kota}'})</span>
+          </span>
+          <textarea
+            value={titlePatterns}
+            onChange={(event) => setTitlePatterns(event.target.value)}
+            rows={4}
+            placeholder={'Rumah Minimalis di {kota} #1\nJual Cepat Rumah {kota} Siap Huni\nRumah Strategis {kota} Harga Nego'}
+            className="w-full rounded-md border border-slate-200 bg-white p-2 font-mono text-[11px] text-slate-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+          />
+        </label>
+
+        <label className="block space-y-1">
+          <span className="text-[11px] font-medium text-slate-700 dark:text-zinc-300">
+            Variasi deskripsi <span className="font-normal text-slate-500 dark:text-zinc-500">(token {'{judul}'} {'{lokasi}'} {'{harga}'})</span>
+          </span>
+          <textarea
+            value={descriptionTemplates}
+            onChange={(event) => setDescriptionTemplates(event.target.value)}
+            rows={4}
+            placeholder={'{judul}. Lokasi strategis di {lokasi}, harga {harga}. Cocok untuk keluarga.'}
+            className="w-full rounded-md border border-slate-200 bg-white p-2 font-mono text-[11px] text-slate-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+          />
+        </label>
+
+        <label className="block space-y-1">
+          <span className="text-[11px] font-medium text-slate-700 dark:text-zinc-300">
+            Target lokasi <span className="font-normal text-slate-500 dark:text-zinc-500">(satu per baris)</span>
+          </span>
+          <textarea
+            value={locations}
+            onChange={(event) => setLocations(event.target.value)}
+            rows={3}
+            placeholder={'Purwokerto Kota\nPurwokerto Utara\nBanyumas'}
+            className="w-full rounded-md border border-slate-200 bg-white p-2 font-mono text-[11px] text-slate-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+          />
+        </label>
+
+        <div className="grid grid-cols-2 gap-1.5">
+          <label className="space-y-1">
+            <span className="text-[11px] font-medium text-slate-700 dark:text-zinc-300">Tags</span>
+            <input
+              type="text"
+              value={tags}
+              onChange={(event) => setTags(event.target.value)}
+              placeholder="rumah, purwokerto"
+              className="h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-xs dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="text-[11px] font-medium text-slate-700 dark:text-zinc-300">Grup FB</span>
+            <input
+              type="text"
+              value={targetGroups}
+              onChange={(event) => setTargetGroups(event.target.value)}
+              placeholder="NEW FJB PURWOKERTO"
+              className="h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-xs dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+            />
+          </label>
+        </div>
+      </section>
+
+      {/* Photo pools */}
+      <section className="space-y-2.5 bg-slate-50/70 p-3 dark:bg-zinc-950/60">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-zinc-100">
+            <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
+            Foto Cover Unik ({covers.length})
+          </h3>
+          <button
+            type="button"
+            onClick={() => coverInputRef.current?.click()}
+            className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-700 hover:bg-slate-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+          >
+            <Upload className="h-3 w-3" aria-hidden="true" />
+            Upload
+          </button>
+          <input
+            ref={coverInputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            onChange={(event) => void handlePhotoUpload(event, 'cover')}
+            className="hidden"
+            aria-label="Upload foto cover"
+          />
+        </div>
+
+        {covers.length === 0 ? (
+          <p className="rounded border border-dashed border-slate-300 bg-white p-2 text-center text-[11px] text-slate-600 dark:border-zinc-700 dark:bg-zinc-900/50 dark:text-zinc-400">
+            Upload beberapa foto cover, atau buat variasi unik dari satu foto di bawah.
+          </p>
+        ) : (
+          <div className="grid grid-cols-4 gap-1.5">
+            {covers.map((photo) => (
+              <div key={photo.id} className="group relative">
+                <button
+                  type="button"
+                  onClick={() => setCoverBaseId(photo.id)}
+                  aria-label={`Pilih ${photo.name} sebagai dasar variasi`}
+                  className={`block h-16 w-full overflow-hidden rounded-md border ${
+                    coverBaseId === photo.id
+                      ? 'border-indigo-500 ring-2 ring-indigo-300 dark:ring-indigo-700'
+                      : 'border-slate-200 dark:border-zinc-700'
+                  }`}
+                >
+                  <img
+                    src={photo.dataUrl}
+                    alt={photo.name}
+                    className="h-full w-full object-cover"
+                  />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void removePhoto(photo.id, 'cover')}
+                  aria-label={`Hapus ${photo.name}`}
+                  className="absolute right-0.5 top-0.5 rounded bg-rose-700 p-0.5 text-white opacity-0 transition-opacity group-hover:opacity-100"
+                >
+                  <Trash2 className="h-2.5 w-2.5" aria-hidden="true" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="flex items-end gap-1.5 rounded-md border border-indigo-200 bg-indigo-50 p-2 dark:border-indigo-800/70 dark:bg-indigo-950/50">
+          <label className="min-w-0 flex-1 space-y-1">
+            <span className="text-[11px] font-medium text-indigo-800 dark:text-indigo-200">
+              Buat variasi cover dari satu foto
+            </span>
+            <select
+              value={coverBaseId}
+              onChange={(event) => setCoverBaseId(event.target.value)}
+              className="h-7 w-full rounded border border-indigo-200 bg-white px-1.5 text-[11px] text-slate-900 dark:border-indigo-800 dark:bg-zinc-900 dark:text-zinc-100"
+            >
+              <option value="">— pilih foto dasar —</option>
+              {covers.map((photo) => (
+                <option key={photo.id} value={photo.id}>
+                  {photo.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="w-14 space-y-1">
+            <span className="text-[11px] font-medium text-indigo-800 dark:text-indigo-200">Jumlah</span>
+            <input
+              type="number"
+              min={1}
+              max={20}
+              value={variantCount}
+              onChange={(event) => setVariantCount(event.target.value)}
+              className="h-7 w-full rounded border border-indigo-200 bg-white px-1.5 text-[11px] dark:border-indigo-800 dark:bg-zinc-900 dark:text-zinc-100"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => void handleGenerateCovers()}
+            disabled={isWorking || !coverBaseId}
+            className="inline-flex h-7 shrink-0 items-center gap-1 rounded bg-indigo-600 px-2 text-[11px] font-medium text-white hover:bg-indigo-700 disabled:opacity-45"
+          >
+            <Wand2 className="h-3 w-3" aria-hidden="true" />
+            Buat
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between gap-2 pt-1">
+          <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-zinc-100">
+            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+            Foto Galeri ({gallery.length})
+          </h3>
+          <button
+            type="button"
+            onClick={() => galleryInputRef.current?.click()}
+            className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-700 hover:bg-slate-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+          >
+            <Plus className="h-3 w-3" aria-hidden="true" />
+            Tambah
+          </button>
+          <input
+            ref={galleryInputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            onChange={(event) => void handlePhotoUpload(event, 'gallery')}
+            className="hidden"
+            aria-label="Upload foto galeri"
+          />
+        </div>
+
+        {gallery.length > 0 && (
+          <div className="grid grid-cols-5 gap-1.5">
+            {gallery.map((photo) => (
+              <div key={photo.id} className="group relative">
+                <img
+                  src={photo.dataUrl}
+                  alt={photo.name}
+                  className="h-12 w-full rounded border border-slate-200 object-cover dark:border-zinc-700"
+                />
+                <button
+                  type="button"
+                  onClick={() => void removePhoto(photo.id, 'gallery')}
+                  aria-label={`Hapus ${photo.name}`}
+                  className="absolute right-0.5 top-0.5 rounded bg-rose-700 p-0.5 text-white opacity-0 transition-opacity group-hover:opacity-100"
+                >
+                  <Trash2 className="h-2.5 w-2.5" aria-hidden="true" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Preview + action */}
+      <section className="space-y-2 bg-white p-3 dark:bg-zinc-900/60">
+        {warnings.length > 0 && (
+          <ul className="space-y-1 rounded-md border border-amber-200 bg-amber-50 p-2 text-[11px] text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-200">
+            {warnings.map((warning) => (
+              <li key={warning}>• {warning}</li>
+            ))}
+          </ul>
+        )}
+
+        {preview.length > 0 && (
+          <div className="space-y-1">
+            <p className="text-[11px] font-medium text-slate-700 dark:text-zinc-300">
+              Pratinjau {Math.min(preview.length, 5)} dari {preview.length} variasi
+            </p>
+            <ul className="divide-y divide-slate-200 overflow-hidden rounded-md border border-slate-200 dark:divide-zinc-800 dark:border-zinc-800">
+              {preview.slice(0, 5).map((item, index) => {
+                const coverId = item.photoIds?.[0];
+                const coverUrl = coverId ? coverPreviewById.get(coverId) : undefined;
+                return (
+                  <li key={`${item.title}-${index}`} className="flex items-center gap-2 p-1.5">
+                    {coverUrl ? (
+                      <img
+                        src={coverUrl}
+                        alt={item.title}
+                        className="h-9 w-9 shrink-0 rounded object-cover"
+                      />
+                    ) : (
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-slate-100 text-slate-400 dark:bg-zinc-800">
+                        <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                      </span>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[11px] font-medium text-slate-900 dark:text-zinc-100">
+                        {item.title}
+                      </p>
+                      <p className="truncate text-[10.5px] text-slate-600 dark:text-zinc-400">
+                        {item.location || 'Tanpa lokasi'} · {item.photoIds?.length ?? 0} foto
+                      </p>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={() => void handleGenerate()}
+          disabled={isWorking}
+          className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md bg-indigo-600 px-3 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-45"
+        >
+          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+          {isWorking ? 'Memproses...' : 'Buat Variasi & Tambah ke Antrean'}
+        </button>
+      </section>
+    </div>
+  );
+}

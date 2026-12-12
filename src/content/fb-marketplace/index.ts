@@ -8,6 +8,7 @@ import {
   uploadMarketplacePhotos,
 } from './dom-poster';
 import {
+  capturePublishedListingLink,
   findListingCards,
   findRenewDialogButtons,
   parseListingCard,
@@ -32,6 +33,7 @@ export {
   runBulkRenewOrRelist,
   runRenewNextDialogListing,
   runSingleListingUpdate,
+  capturePublishedListingLink,
 };
 
 export async function executeFbMarketplaceAction(
@@ -68,6 +70,10 @@ export async function executeFbMarketplaceAction(
 
       case 'RENEW_NEXT_DIALOG_LISTING': {
         return await runRenewNextDialogListing(action, doc);
+      }
+
+      case 'CAPTURE_PUBLISHED_LINK': {
+        return await capturePublishedListingLink(action, doc);
       }
 
       default: {

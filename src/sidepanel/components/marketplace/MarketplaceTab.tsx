@@ -44,6 +44,7 @@ import { openTutorialPage } from '../../utils/open-tutorial';
 import { FbAgentFooter } from './FbAgentFooter';
 import { FbPosterPanel } from './FbPosterPanel';
 import { FbUpdaterPanel } from './FbUpdaterPanel';
+import { FbVariationPanel } from './FbVariationPanel';
 import {
   INITIAL_FB_PROGRESS,
   type MarketplaceSubTab,
@@ -224,6 +225,16 @@ export function MarketplaceTab({ onExportIimMacro }: MarketplaceTabProps) {
       );
     },
     [appendLog, showToast],
+  );
+
+  const handleAddVariations = useCallback(
+    async (items: FbListingCreateInput[]) => {
+      const created = await bulkAddFbListings(items);
+      if (created.length > 0) {
+        setListings((prev) => [...prev, ...created]);
+      }
+    },
+    [],
   );
 
   const handleExportIim = useCallback(
@@ -536,7 +547,7 @@ export function MarketplaceTab({ onExportIimMacro }: MarketplaceTabProps) {
           <div
             role="tablist"
             aria-label="Mode FB Marketplace"
-            className="grid min-w-0 flex-1 grid-cols-2 gap-1 rounded-md border border-slate-200 bg-slate-100 p-0.5 dark:border-zinc-700 dark:bg-zinc-800"
+            className="grid min-w-0 flex-1 grid-cols-3 gap-1 rounded-md border border-slate-200 bg-slate-100 p-0.5 dark:border-zinc-700 dark:bg-zinc-800"
           >
             <button
               type="button"
@@ -563,6 +574,19 @@ export function MarketplaceTab({ onExportIimMacro }: MarketplaceTabProps) {
               }`}
             >
               Perbarui Listing
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subTab === 'variation'}
+              onClick={() => setSubTab('variation')}
+              className={`truncate rounded px-1.5 py-1 text-[11px] font-medium transition-colors ${
+                subTab === 'variation'
+                  ? 'bg-white text-slate-900 shadow-xs dark:bg-zinc-900 dark:text-zinc-100'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+              }`}
+            >
+              Generator
             </button>
           </div>
 
@@ -665,9 +689,18 @@ export function MarketplaceTab({ onExportIimMacro }: MarketplaceTabProps) {
             onBulkImportListings={handleBulkImportListings}
             onExportIim={handleExportIim}
             onToggleDryRun={(dryRun) => handleUpdateSettings({ dryRun })}
+            onToggleCaptureLink={(capturePublishedLink) =>
+              handleUpdateSettings({ capturePublishedLink })
+            }
             onStartPosting={() => void handleStartPosting()}
             onPauseResume={handlePauseResume}
             onStop={handleStopAgent}
+          />
+        ) : subTab === 'variation' ? (
+          <FbVariationPanel
+            listings={listings}
+            onAddListings={handleAddVariations}
+            onNotify={showToast}
           />
         ) : (
           <FbUpdaterPanel

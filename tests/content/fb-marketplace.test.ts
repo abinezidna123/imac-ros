@@ -1263,5 +1263,46 @@ describe('content/fb-marketplace', () => {
       });
       expect(clickCount).toBe(0);
     });
+
+    it('captures the published listing link by title with a first-listing fallback', async () => {
+      document.body.innerHTML = `
+        <section data-testid="listing-list">
+          <article data-testid="listing-card-1">
+            <a href="/marketplace/item/3001">Rumah Purwokerto Kota</a>
+            <span>Rp 590.000.000</span>
+          </article>
+          <article data-testid="listing-card-2">
+            <a href="/marketplace/item/3002">Rumah Banyumas</a>
+            <span>Rp 450.000.000</span>
+          </article>
+        </section>
+      `;
+
+      const matched = await executeFbMarketplaceAction(
+        {
+          kind: 'CAPTURE_PUBLISHED_LINK',
+          title: 'Rumah Purwokerto',
+          minDelayMs: 0,
+          maxDelayMs: 0,
+          languageHint: 'auto',
+        },
+        document,
+      );
+      expect(matched.ok).toBe(true);
+      expect(matched.publishedUrl).toContain('/marketplace/item/3001');
+
+      const fallback = await executeFbMarketplaceAction(
+        {
+          kind: 'CAPTURE_PUBLISHED_LINK',
+          title: 'Judul Yang Tidak Ada',
+          minDelayMs: 0,
+          maxDelayMs: 0,
+          languageHint: 'auto',
+        },
+        document,
+      );
+      expect(fallback.ok).toBe(true);
+      expect(fallback.publishedUrl).toContain('/marketplace/item/3001');
+    });
   });
 });

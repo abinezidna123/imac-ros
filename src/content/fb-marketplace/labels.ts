@@ -54,6 +54,25 @@ export const AVAILABILITY_LABELS: Record<FbListingAvailability, readonly string[
   ],
 };
 
+export const CATEGORY_FALLBACK_ALIASES: ReadonlyArray<readonly string[]> = [
+  ['lain-lain', 'lainnya', 'miscellaneous', 'other'],
+];
+
+export function resolveCategoryTargets(rawCategory: string): string[] {
+  const trimmed = rawCategory.trim();
+  if (!trimmed) {
+    return [];
+  }
+  const norm = normalizeLabel(trimmed);
+  for (const group of CATEGORY_FALLBACK_ALIASES) {
+    if (group.includes(norm)) {
+      const rest = group.filter((item) => item !== norm);
+      return [trimmed, ...rest];
+    }
+  }
+  return [trimmed];
+}
+
 export const ACTION_LABELS = {
   next: ['next', 'selanjutnya', 'berikutnya'],
   publish: ['publish', 'terbitkan', 'posting'],
@@ -89,6 +108,8 @@ export const ACTION_LABELS = {
     'yes',
     'ya',
   ],
+  closeDialog: ['tutup', 'close', 'selesai', 'done'],
+  copyLink: ['salin tautan', 'copy link', 'salin link'],
 } as const;
 
 const INDONESIAN_MARKERS = [
@@ -123,6 +144,9 @@ const INDONESIAN_MARKERS = [
   'opsi',
   'tindakan',
   'konfirmasi',
+  'tutup',
+  'salin tautan',
+  'salin link',
   'satu item',
   'stok',
   'ya',
