@@ -8,7 +8,7 @@ This document helps another agent pick up and continue work on iMacRos, a Chrome
 - **Git repo**: Public on GitHub, branch `main` — https://github.com/abinezidna123/imac-ros
 - **Last commit**: run `git log -1 --oneline` for the current head
 
-## Latest: Generator Variasi Listing (v0.1.2)
+## Latest: Generator Variasi Listing (v0.1.2) + Cek Lokasi FB (v0.1.3)
 
 | Item | File | Status |
 |------|------|--------|
@@ -17,6 +17,8 @@ This document helps another agent pick up and continue work on iMacRos, a Chrome
 | Generator UI (Market → Generator) | `src/sidepanel/components/marketplace/FbVariationPanel.tsx` | Done |
 | CSV export (`formatListingsToCsv`) | `src/modules/fb-marketplace/csv-import.ts`, `FbPosterPanel.tsx` | Done |
 | Published-link capture | `src/content/fb-marketplace/dom-updater.ts`, `index.ts` | Done |
+| Cek lokasi FB (scrape `SEARCH_LOCATIONS` + rekap CSV) | `src/content/fb-marketplace/dom-poster.ts`, `src/modules/fb-marketplace/location-search.ts`, `FbVariationPanel.tsx` | Done (v0.1.3) |
+| CSV `photo_ids` (export/import) | `src/modules/fb-marketplace/csv-import.ts` | Done (v0.1.3) |
 | Unit tests | `tests/modules/fb-marketplace-variation.test.ts`, `tests/content/fb-marketplace.test.ts` | Done |
 
 How it works:
@@ -27,7 +29,7 @@ How it works:
 - Cover variants can be generated from a single photo (zoom, flip, rotation, colour grading).
 - SKUs auto-number as `PREFIX-01`, `PREFIX-02`, and so on.
 
-All existing tests pass: **142/142 across 17 files**.
+All existing tests pass: **151/151 across 18 files**.
 
 ## Earlier: Tutorial & Panduan Feature
 

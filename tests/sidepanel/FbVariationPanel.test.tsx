@@ -82,4 +82,52 @@ describe('FbVariationPanel', () => {
     expect(onAddListings).not.toHaveBeenCalled();
     expect(screen.getByText(/Isi minimal satu pola judul/)).toBeInTheDocument();
   });
+
+  it('scrapes registered locations for a keyword and uses them as target locations', async () => {
+    const onAddListings = vi.fn().mockResolvedValue(undefined);
+    const onNotify = vi.fn();
+    const onSearchLocations = vi.fn().mockResolvedValue([
+      { label: 'Bogor, Jawa Barat', subLabel: 'Kota', rawText: 'Bogor, Jawa Barat Kota' },
+      { label: 'Kabupaten Bogor, Jawa Barat', rawText: 'Kabupaten Bogor, Jawa Barat' },
+      { label: 'Depok, Jawa Barat', rawText: 'Depok, Jawa Barat' },
+    ]);
+
+    render(
+      <FbVariationPanel
+        listings={[]}
+        onAddListings={onAddListings}
+        onSearchLocations={onSearchLocations}
+        onNotify={onNotify}
+      />,
+    );
+
+    // Manual (possibly unregistered) target typed before scraping.
+    fireEvent.change(screen.getByPlaceholderText(/Purwokerto Kota/), {
+      target: { value: 'Bogor Raya Fiktif' },
+    });
+
+    fireEvent.change(screen.getByLabelText('Kata kunci lokasi'), {
+      target: { value: 'bogor' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Scrape dari FB/ }));
+
+    await waitFor(() => expect(onSearchLocations).toHaveBeenCalledWith('bogor'));
+    expect(await screen.findByText('Bogor, Jawa Barat')).toBeInTheDocument();
+    expect(screen.getByText('Kabupaten Bogor, Jawa Barat')).toBeInTheDocument();
+    // Depok does not contain the keyword and must be filtered out.
+    expect(screen.queryByText('Depok, Jawa Barat')).not.toBeInTheDocument();
+    // The hand-typed fake city is flagged against the scraped recap (it also
+    // still sits in the target textarea, hence getAllByText).
+    expect(screen.getAllByText(/Bogor Raya Fiktif/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/kemungkinan tidak terdaftar di FB/)).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Pakai sebagai Target Lokasi/ }),
+    );
+
+    const targetTextarea = screen.getByPlaceholderText(/Purwokerto Kota/) as HTMLTextAreaElement;
+    expect(targetTextarea.value).toContain('Bogor, Jawa Barat');
+    expect(targetTextarea.value).toContain('Kabupaten Bogor, Jawa Barat');
+    expect(targetTextarea.value).toContain('Bogor Raya Fiktif');
+  });
 });

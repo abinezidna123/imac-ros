@@ -50,6 +50,7 @@ const LISTING_COLUMN_ALIASES = {
   sku: ['sku', 'kode_sku', 'kode'],
   availability: ['availability', 'ketersediaan', 'stok'],
   targetGroups: ['target_groups', 'target_grup', 'groups', 'grup', 'grup_fb'],
+  photo_ids: ['photo_ids', 'foto_id', 'fotos', 'gambar_id', 'photo_id'],
 } as const;
 
 const CONDITION_MAP: Record<string, FbListingCondition> = {
@@ -164,6 +165,13 @@ export function parseListingsCsv(
           .map((group) => group.trim())
           .filter((group) => group.length > 0)
       : [];
+    const rawPhotoIds = readCell(row, cols.photo_ids);
+    const photoIds = rawPhotoIds
+      ? rawPhotoIds
+          .split(/[,;|]/)
+          .map((id) => id.trim())
+          .filter((id) => id.length > 0)
+      : [];
 
     const item: FbListingCreateInput = {
       title,
@@ -175,6 +183,9 @@ export function parseListingsCsv(
       tags,
       availability: normalizeAvailability(readCell(row, cols.availability)),
     };
+    if (photoIds.length > 0) {
+      item.photoIds = photoIds;
+    }
     if (targetGroups.length > 0) {
       item.targetGroups = targetGroups;
     }
@@ -386,6 +397,7 @@ export function formatListingsToCsv(
     'target_groups',
     'status',
     'published_url',
+    'photo_ids',
   ];
 
   const lines = [serializeCsvRow(headers, ',')];
@@ -405,6 +417,7 @@ export function formatListingsToCsv(
           (draft.targetGroups ?? []).join('; '),
           draft.status,
           draft.publishedUrl ?? '',
+          draft.photoIds?.join('; ') ?? '',
         ],
         ',',
       ),

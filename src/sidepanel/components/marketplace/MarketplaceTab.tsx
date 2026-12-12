@@ -8,11 +8,13 @@ import {
 } from '../../../modules/fb-marketplace';
 import {
   DEFAULT_FB_AGENT_SETTINGS,
+  FB_MARKETPLACE_URLS,
   type FbAgentLogEntry,
   type FbAgentProgress,
   type FbAgentSettings,
   type FbDetectedListing,
   type FbListingUpdateTask,
+  type FbLocationSuggestion,
   type FbMarketplaceListingDraft,
 } from '../../../shared/fb-marketplace';
 import {
@@ -235,6 +237,44 @@ export function MarketplaceTab({ onExportIimMacro }: MarketplaceTabProps) {
       }
     },
     [],
+  );
+
+  /**
+   * Scrapes FB-registered locations for a keyword: opens the Marketplace
+   * create-item page in the active tab, checks the page guard, then runs the
+   * SEARCH_LOCATIONS content action against the location autocomplete.
+   */
+  const handleSearchLocations = useCallback(
+    async (query: string): Promise<FbLocationSuggestion[]> => {
+      const adapter = createFbMarketplaceHostAdapter({
+        onLog: (entry) => callbacksRef.current.onLog(entry),
+        onProgress: (next) => callbacksRef.current.onProgress(next),
+        resolveLocalOrGuardNavigation: true,
+      });
+
+      await adapter.navigate(FB_MARKETPLACE_URLS.CREATE_ITEM);
+
+      const guardRes = await adapter.execAction({ kind: 'CHECK_PAGE_GUARD' });
+      if (guardRes.guard?.blocked && guardRes.guard.reason !== 'wrong_site') {
+        throw new Error(
+          describeGuardReason(guardRes.guard.reason)?.detail ??
+            'Halaman diblokir Facebook. Selesaikan dulu di tab utama.',
+        );
+      }
+
+      const res = await adapter.execAction({
+        kind: 'SEARCH_LOCATIONS',
+        query,
+        languageHint: settings.languageHint,
+        minDelayMs: settings.minActionDelayMs,
+        maxDelayMs: settings.maxActionDelayMs,
+      });
+      if (!res.ok) {
+        throw new Error(res.error || 'Scrape lokasi gagal.');
+      }
+      return res.locations ?? [];
+    },
+    [settings.languageHint, settings.maxActionDelayMs, settings.minActionDelayMs],
   );
 
   const handleExportIim = useCallback(
@@ -700,6 +740,7 @@ export function MarketplaceTab({ onExportIimMacro }: MarketplaceTabProps) {
           <FbVariationPanel
             listings={listings}
             onAddListings={handleAddVariations}
+            onSearchLocations={handleSearchLocations}
             onNotify={showToast}
           />
         ) : (

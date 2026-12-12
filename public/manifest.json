@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "iMacRos — Chrome Macro Recorder & Player",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Classic iMacros-inspired Chrome MV3 macro recorder, editor, and replay engine.",
   "permissions": [
     "sidePanel",

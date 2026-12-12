@@ -165,7 +165,7 @@ describe('variation generator', () => {
         availability: 'SINGLE',
         targetGroups: ['NEW FJB PURWOKERTO'],
         publishedUrl: 'https://www.facebook.com/marketplace/item/123',
-        photoIds: [],
+        photoIds: ['cover-1', 'galeri-1'],
         status: 'published',
         createdAt: now,
         updatedAt: now,
@@ -174,12 +174,15 @@ describe('variation generator', () => {
 
     const lines = csv.split('\n');
     expect(lines[0]).toBe(
-      'title,price,category,condition,description,location,tags,sku,availability,target_groups,status,published_url',
+      'title,price,category,condition,description,location,tags,sku,availability,target_groups,status,published_url,photo_ids',
     );
     expect(csv).toContain('"Rumah ""Mungil"", Purwokerto"');
     expect(csv).toContain('"Baris satu\nBaris dua"');
     expect(csv).toContain('NEW FJB PURWOKERTO');
     expect(csv).toContain('https://www.facebook.com/marketplace/item/123');
+    // Local image references travel with the listing so a re-imported CSV
+    // still knows which photo files/IDs to attach when posting.
+    expect(csv).toContain('cover-1; galeri-1');
   });
 
   it('builds deterministic cover variant plans with varied transforms', () => {

@@ -5,6 +5,8 @@ import type {
 import {
   dataUrlToFile,
   fillMarketplaceCreateForm,
+  parseLocationOption,
+  searchMarketplaceLocations,
   uploadMarketplacePhotos,
 } from './dom-poster';
 import {
@@ -26,6 +28,8 @@ export {
   dataUrlToFile,
   uploadMarketplacePhotos,
   fillMarketplaceCreateForm,
+  parseLocationOption,
+  searchMarketplaceLocations,
   findListingCards,
   findRenewDialogButtons,
   parseListingCard,
@@ -74,6 +78,10 @@ export async function executeFbMarketplaceAction(
 
       case 'CAPTURE_PUBLISHED_LINK': {
         return await capturePublishedListingLink(action, doc);
+      }
+
+      case 'SEARCH_LOCATIONS': {
+        return await searchMarketplaceLocations(action, doc);
       }
 
       default: {

@@ -1304,5 +1304,57 @@ describe('content/fb-marketplace', () => {
       expect(fallback.ok).toBe(true);
       expect(fallback.publishedUrl).toContain('/marketplace/item/3001');
     });
+
+    it('scrapes FB-registered locations containing the keyword from the location autocomplete', async () => {
+      document.body.innerHTML = `
+        <form>
+          <label><span>Lokasi</span><input id="id-loc" type="text" aria-controls="id-loc-list" /></label>
+          <div id="id-loc-list" role="listbox" hidden>
+            <div role="option">Bogor, Jawa Barat
+Kota</div>
+            <div role="option">Kabupaten Bogor, Jawa Barat</div>
+            <div role="option">Kota Bogor</div>
+            <div role="option">Depok, Jawa Barat</div>
+          </div>
+        </form>
+      `;
+
+      const locInput = document.getElementById('id-loc') as HTMLInputElement;
+      const locList = document.getElementById('id-loc-list')!;
+      locInput.addEventListener('input', () => {
+        if (locInput.value.trim()) locList.hidden = false;
+      });
+
+      const res = await executeFbMarketplaceAction(
+        { kind: 'SEARCH_LOCATIONS', query: 'bogor', minDelayMs: 0, maxDelayMs: 0 },
+        document,
+      );
+
+      expect(res.ok).toBe(true);
+      expect(res.locations?.map((loc) => loc.label)).toEqual([
+        'Bogor, Jawa Barat',
+        'Kabupaten Bogor, Jawa Barat',
+        'Kota Bogor',
+      ]);
+      expect(res.locations?.[0].subLabel).toBe('Kota');
+      // Probe keyword is cleared so the form is left clean.
+      expect(locInput.value).toBe('');
+    });
+
+    it('returns an empty (but ok) result when no registered location matches the keyword', async () => {
+      document.body.innerHTML = `
+        <label><span>Lokasi</span><input id="id-loc2" type="text" aria-controls="id-loc-list2" /></label>
+        <div id="id-loc-list2" role="listbox" hidden></div>
+      `;
+
+      const res = await executeFbMarketplaceAction(
+        { kind: 'SEARCH_LOCATIONS', query: 'kotalangitfiktif', minDelayMs: 0, maxDelayMs: 0 },
+        document,
+      );
+
+      expect(res.ok).toBe(true);
+      expect(res.locations).toEqual([]);
+      expect(res.processedCount).toBe(0);
+    });
   });
 });

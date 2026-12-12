@@ -8,6 +8,7 @@ export type {
   FbListingAvailability,
   FbListingCondition,
   FbListingUpdateTask,
+  FbLocationSuggestion,
   FbMarketplaceContentAction,
   FbMarketplaceContentResponse,
   FbMarketplaceHostAdapter,
@@ -54,3 +55,12 @@ export type {
   FbVariationPhotoPool,
   FbVariationResult,
 } from './variation-generator';
+export {
+  filterLocationsByQuery,
+  formatLocationsToCsv,
+  mergeLocationSuggestions,
+  normalizeLocationText,
+  parseLocationsCsv,
+  validateManualLocations,
+} from './location-search';
+export type { LocationValidationResult } from './location-search';

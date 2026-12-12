@@ -79,6 +79,15 @@ export interface FbListingUpdateTask {
   updatedAt: number;
 }
 
+export interface FbLocationSuggestion {
+  /** Main label shown by Facebook, e.g. "Bogor, Jawa Barat" or "Kota Bogor". */
+  label: string;
+  /** Secondary line (region/type) when FB shows two lines, if any. */
+  subLabel?: string;
+  /** Full normalized text of the autocomplete option. */
+  rawText: string;
+}
+
 export interface FbDetectedListing {
   id: string;
   title: string;
@@ -156,6 +165,13 @@ export type FbMarketplaceContentAction =
       maxDelayMs: number;
       languageHint: 'auto' | 'id' | 'en';
     }
+  | {
+      kind: 'SEARCH_LOCATIONS';
+      query: string;
+      minDelayMs?: number;
+      maxDelayMs?: number;
+      languageHint?: 'auto' | 'id' | 'en';
+    }
   | { kind: 'SCAN_SELLING_LISTINGS'; maxScrolls?: number; filterQuery?: string }
   | {
       kind: 'RENEW_OR_RELIST_LISTINGS';
@@ -190,6 +206,8 @@ export interface FbMarketplaceContentResponse {
   processedCount?: number;
   processedTitles?: string[];
   publishedUrl?: string;
+  /** Location suggestions scraped from the FB location autocomplete. */
+  locations?: FbLocationSuggestion[];
   error?: string;
 }
 

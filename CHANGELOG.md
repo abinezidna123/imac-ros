@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.1.3] — 2026-12-13
+
+### Added
+- **Cek & Rekap Lokasi Terdaftar di FB** (`FbVariationPanel.tsx`, `location-search.ts`): New section in Market → Generator. Type a keyword (e.g. `bogor`) and **Scrape dari FB** opens the Marketplace create page, types the keyword into the Location autocomplete, and collects every registered suggestion containing it.
+  - Results are checkable; **Pakai sebagai Target Lokasi** merges them into the Generator's target locations (so they flow into generated listings and CSV export), and **Unduh CSV Lokasi** saves the recap (`formatLocationsToCsv`).
+  - Hand-typed locations missing from the scrape are flagged as likely unregistered on FB (`validateManualLocations`).
+- **`SEARCH_LOCATIONS` content action** (`searchMarketplaceLocations` in `dom-poster.ts`): scrapes the location autocomplete, de-duplicates and keyword-filters options, and clears its probe keyword afterwards.
+- **Tests** for location filtering/merging/validation/CSV round-trip, the content-script scrape, and the panel scrape flow.
+
+### Fixed
+- **CSV export now includes `photo_ids`** (`formatListingsToCsv`): previously the photo association was lost on export, so a re-imported CSV produced photo-less listings. The column lists the local media-store photo IDs in order (first = cover); `parseListingsCsv` reads it back. Note photos are stored inside the extension (IndexedDB), not as local file paths — posting uploads them by ID.
+- Files exported before 0.1.3 (e.g. `fb-listings-2026-12-12.csv`) have no `photo_ids` column; re-export to get it.
+
+---
+
 ## [0.1.2] — 2026-12-12
 
 ### Added

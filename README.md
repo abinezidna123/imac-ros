@@ -45,6 +45,20 @@ The **Market** tab has three sub-tabs:
 
 Available tokens: `{n}` (variant number), `{kota}` / `{lokasi}` (target location), `{judul}` (expanded title), and `{harga}` (formatted price). Warnings appear if title × location combinations or cover photos are fewer than the requested count.
 
+### Cek Lokasi Terdaftar di FB (Scrape)
+
+Hand-typed cities often are not registered on Facebook, so posting fails or picks the wrong city. Use **Cek & Rekap Lokasi**:
+
+1. In **Market → Generator**, type a keyword such as `bogor` and click **Scrape dari FB**.
+2. The extension opens the Marketplace create page, types the keyword into the Location field, and collects every suggestion containing it (e.g. *Bogor, Jawa Barat*, *Kota Bogor*, *Kabupaten Bogor*).
+3. Check the locations you want, then click **Pakai sebagai Target Lokasi** — they fill the target-location box and flow into the Generator and into **Ekspor CSV** automatically. **Unduh CSV Lokasi** saves the recap as its own CSV (`query,location,sub_label,registered_in_facebook`).
+4. Locations you typed manually that are not in the scrape are flagged with a warning, so you can drop them before posting.
+
+### Foto di CSV (`photo_ids`)
+
+CSV export now includes a `photo_ids` column (semicolon-separated, in upload order — first ID is the cover). Photos themselves live in the extension's local media store (IndexedDB), not as file paths: when posting, the extension reads each photo by ID and uploads it to Facebook. Re-importing a CSV with `photo_ids` re-attaches those same photos. Files exported before this column existed have no `photo_ids` — re-export after updating to get it.
+
+
 ## How to Use Macros
 
 A macro is a text file with `.iim` extension containing commands like:

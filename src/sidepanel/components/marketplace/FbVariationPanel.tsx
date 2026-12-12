@@ -1,8 +1,13 @@
 import {
+  AlertTriangle,
+  CheckCircle2,
   Copy,
+  Download,
   Image as ImageIcon,
   Layers,
+  MapPin,
   Plus,
+  Search,
   Sparkles,
   Trash2,
   Upload,
@@ -10,12 +15,17 @@ import {
 } from 'lucide-react';
 import { type ChangeEvent, useMemo, useRef, useState } from 'react';
 import {
+  filterLocationsByQuery,
+  formatLocationsToCsv,
   generateListingVariations,
+  mergeLocationSuggestions,
   parseVariationLines,
+  validateManualLocations,
 } from '../../../modules/fb-marketplace';
 import type {
   FbListingAvailability,
   FbListingCondition,
+  FbLocationSuggestion,
   FbMarketplaceListingDraft,
   FbPhotoPayload,
 } from '../../../shared/fb-marketplace';
@@ -26,6 +36,7 @@ import {
   savePhotoPayload,
 } from '../../../shared/media-store';
 import { generateCoverVariants } from '../../utils/cover-variants';
+import { downloadTextFile } from '../../utils/csv-export';
 import {
   AVAILABILITY_OPTIONS,
   CATEGORY_SUGGESTIONS,
@@ -35,6 +46,8 @@ import {
 export interface FbVariationPanelProps {
   listings: FbMarketplaceListingDraft[];
   onAddListings: (items: FbListingCreateInput[]) => Promise<void>;
+  /** Scrapes FB-registered locations for a keyword from the create-item page. */
+  onSearchLocations?: (query: string) => Promise<FbLocationSuggestion[]>;
   onNotify: (message: string, tone?: 'success' | 'error') => void;
 }
 
@@ -50,6 +63,7 @@ function splitCsvInput(raw: string): string[] {
 export function FbVariationPanel({
   listings,
   onAddListings,
+  onSearchLocations,
   onNotify,
 }: FbVariationPanelProps) {
   const [baseId, setBaseId] = useState('');
@@ -76,6 +90,12 @@ export function FbVariationPanel({
   const [warnings, setWarnings] = useState<string[]>([]);
   const [isWorking, setIsWorking] = useState(false);
 
+  // Location scrape (FB-registered locations recap)
+  const [locKeyword, setLocKeyword] = useState('');
+  const [scrapedLocations, setScrapedLocations] = useState<FbLocationSuggestion[]>([]);
+  const [selectedLocLabels, setSelectedLocLabels] = useState<string[]>([]);
+  const [isScraping, setIsScraping] = useState(false);
+
   const coverInputRef = useRef<HTMLInputElement | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -86,6 +106,106 @@ export function FbVariationPanel({
     }
     return map;
   }, [covers]);
+
+  const manualLocationCheck = useMemo(() => {
+    if (scrapedLocations.length === 0) return null;
+    return validateManualLocations(
+      parseVariationLines(locations),
+      scrapedLocations,
+    );
+  }, [locations, scrapedLocations]);
+
+  const toggleScrapedLocation = (label: string, checked: boolean) => {
+    setSelectedLocLabels((prev) =>
+      checked ? [...prev, label] : prev.filter((item) => item !== label),
+    );
+  };
+
+  const handleScrapeLocations = async () => {
+    const keyword = locKeyword.trim();
+    if (!keyword) {
+      onNotify('Ketik kata kunci lokasi dulu, misal: bogor.', 'error');
+      return;
+    }
+    if (!onSearchLocations) {
+      onNotify('Scrape lokasi hanya tersedia dari tab Market.', 'error');
+      return;
+    }
+    setIsScraping(true);
+    try {
+      const raw = await onSearchLocations(keyword);
+      const filtered = filterLocationsByQuery(raw, keyword);
+      if (filtered.length === 0) {
+        onNotify(
+          `Tidak ada lokasi terdaftar di FB yang mengandung "${keyword}".`,
+          'error',
+        );
+        return;
+      }
+      setScrapedLocations((prev) => mergeLocationSuggestions(prev, filtered));
+      setSelectedLocLabels((prev) => {
+        const merged = mergeLocationSuggestions(
+          prev.map((label) => ({ label, rawText: label })),
+          filtered,
+        );
+        return merged.map((item) => item.label);
+      });
+      onNotify(
+        `Ditemukan ${filtered.length} lokasi terdaftar untuk "${keyword}".`,
+        'success',
+      );
+    } catch (error) {
+      onNotify(
+        error instanceof Error ? error.message : 'Scrape lokasi gagal.',
+        'error',
+      );
+    } finally {
+      setIsScraping(false);
+    }
+  };
+
+  const handleUseScrapedAsTargets = () => {
+    const chosen = scrapedLocations.filter((loc) =>
+      selectedLocLabels.includes(loc.label),
+    );
+    if (chosen.length === 0) {
+      onNotify('Centang minimal satu lokasi hasil scrape.', 'error');
+      return;
+    }
+    setLocations((prev) => {
+      const existing = parseVariationLines(prev);
+      const keys = new Set(existing.map((item) => item.toLowerCase()));
+      const next = [...existing];
+      for (const loc of chosen) {
+        if (!keys.has(loc.label.toLowerCase())) {
+          next.push(loc.label);
+          keys.add(loc.label.toLowerCase());
+        }
+      }
+      return next.join('\n');
+    });
+    onNotify(
+      `${chosen.length} lokasi terdaftar ditambahkan ke Target Lokasi. Lokasi ini ikut terbawa saat Ekspor CSV.`,
+      'success',
+    );
+  };
+
+  const handleDownloadLocationsCsv = () => {
+    const chosen = scrapedLocations.filter((loc) =>
+      selectedLocLabels.includes(loc.label),
+    );
+    if (chosen.length === 0) {
+      onNotify('Centang minimal satu lokasi untuk diunduh.', 'error');
+      return;
+    }
+    const stamp = new Date().toISOString().slice(0, 10);
+    const slug = locKeyword.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'hasil';
+    downloadTextFile(
+      `fb-lokasi-${slug}-${stamp}.csv`,
+      formatLocationsToCsv(chosen, locKeyword.trim()),
+    );
+    onNotify(`CSV ${chosen.length} lokasi disimpan.`, 'success');
+  };
 
   const applyTemplate = async (id: string) => {
     setBaseId(id);
@@ -412,6 +532,123 @@ export function FbVariationPanel({
             />
           </label>
         </div>
+      </section>
+
+      {/* Location scrape / recap */}
+      <section className="space-y-2.5 bg-emerald-50/60 p-3 dark:bg-emerald-950/30">
+        <div className="min-w-0">
+          <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-zinc-100">
+            <MapPin className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+            Cek &amp; Rekap Lokasi Terdaftar di FB
+          </h3>
+          <p className="mt-0.5 text-[11px] leading-snug text-slate-600 dark:text-zinc-400">
+            Ketik kata kunci, misal <span className="font-mono">bogor</span> — semua lokasi FB yang
+            mengandung kata itu discrape dan bisa dijadikan target posting (aman, terdaftar di FB),
+            lalu ikut masuk CSV.
+          </p>
+        </div>
+
+        <div className="flex items-end gap-1.5">
+          <label className="min-w-0 flex-1 space-y-1">
+            <span className="text-[11px] font-medium text-slate-700 dark:text-zinc-300">Kata kunci lokasi</span>
+            <input
+              type="text"
+              value={locKeyword}
+              onChange={(event) => setLocKeyword(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') void handleScrapeLocations();
+              }}
+              placeholder="bogor"
+              aria-label="Kata kunci lokasi"
+              className="h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-xs dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => void handleScrapeLocations()}
+            disabled={isScraping || isWorking || !onSearchLocations}
+            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md bg-emerald-700 px-2.5 text-[11px] font-medium text-white hover:bg-emerald-800 disabled:opacity-45"
+          >
+            <Search className="h-3 w-3" aria-hidden="true" />
+            {isScraping ? 'Scraping...' : 'Scrape dari FB'}
+          </button>
+        </div>
+        <p className="text-[10.5px] text-slate-500 dark:text-zinc-500">
+          Membuka halaman Buat Listing Marketplace di tab aktif, mengetik kata kunci di kolom
+          Lokasi, lalu membaca saran lokasi dari Facebook.
+        </p>
+
+        {scrapedLocations.length > 0 && (
+          <div className="space-y-1.5">
+            <p className="text-[11px] font-medium text-slate-700 dark:text-zinc-300">
+              Hasil scrape ({selectedLocLabels.length}/{scrapedLocations.length} dipilih) — hanya
+              lokasi terdaftar di FB:
+            </p>
+            <ul className="max-h-44 space-y-1 overflow-y-auto rounded-md border border-slate-200 bg-white p-1.5 dark:border-zinc-800 dark:bg-zinc-900/60">
+              {scrapedLocations.map((loc) => (
+                <li key={loc.label}>
+                  <label className="flex cursor-pointer items-start gap-1.5 rounded px-1 py-0.5 text-[11px] text-slate-800 hover:bg-slate-50 dark:text-zinc-200 dark:hover:bg-zinc-800">
+                    <input
+                      type="checkbox"
+                      checked={selectedLocLabels.includes(loc.label)}
+                      onChange={(event) =>
+                        toggleScrapedLocation(loc.label, event.target.checked)
+                      }
+                      className="mt-0.5 h-3 w-3 shrink-0"
+                    />
+                    <span className="min-w-0">
+                      <span className="font-medium">{loc.label}</span>
+                      {loc.subLabel && (
+                        <span className="text-slate-500 dark:text-zinc-500"> · {loc.subLabel}</span>
+                      )}
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={handleUseScrapedAsTargets}
+                disabled={selectedLocLabels.length === 0}
+                className="inline-flex h-7 items-center gap-1 rounded-md bg-emerald-700 px-2.5 text-[11px] font-medium text-white hover:bg-emerald-800 disabled:opacity-45"
+              >
+                <MapPin className="h-3 w-3" aria-hidden="true" />
+                Pakai sebagai Target Lokasi
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadLocationsCsv}
+                disabled={selectedLocLabels.length === 0}
+                className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-45 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+              >
+                <Download className="h-3 w-3" aria-hidden="true" />
+                Unduh CSV Lokasi
+              </button>
+            </div>
+          </div>
+        )}
+
+        {manualLocationCheck && manualLocationCheck.unknown.length > 0 && (
+          <div className="space-y-1 rounded-md border border-amber-200 bg-amber-50 p-2 text-[11px] text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-200">
+            <p className="flex items-center gap-1 font-medium">
+              <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+              Lokasi manualmu yang belum ditemukan di hasil scrape — kemungkinan tidak terdaftar di FB:
+            </p>
+            <ul className="list-inside list-disc">
+              {manualLocationCheck.unknown.map((loc) => (
+                <li key={loc}>{loc}</li>
+              ))}
+            </ul>
+            {manualLocationCheck.registered.length > 0 && (
+              <p className="flex items-center gap-1">
+                <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+                Sudah terdaftar: {manualLocationCheck.registered.join(', ')}
+              </p>
+            )}
+          </div>
+        )}
       </section>
 
       {/* Photo pools */}

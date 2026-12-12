@@ -1,4 +1,5 @@
 import type {
+  FbLocationSuggestion,
   FbMarketplaceContentAction,
   FbMarketplaceContentResponse,
   FbPhotoPayload,
@@ -26,6 +27,10 @@ import {
 export type FillCreateFormAction = Extract<
   FbMarketplaceContentAction,
   { kind: 'FILL_CREATE_FORM' }
+>;
+export type SearchLocationsAction = Extract<
+  FbMarketplaceContentAction,
+  { kind: 'SEARCH_LOCATIONS' }
 >;
 
 function createFallbackFileList(files: File[]): FileList {
@@ -245,6 +250,131 @@ async function selectLocationAutocomplete(
     highlightElement(option, 'replay', 400);
     performMouseClick(option);
   }
+}
+
+/**
+ * Normalizes one autocomplete option element into a location suggestion.
+ * FB options often contain two lines (main label + region); the raw text is
+ * kept so nothing is lost when the recap CSV is exported.
+ */
+export function parseLocationOption(el: HTMLElement): FbLocationSuggestion | null {
+  const aria = (el.getAttribute('aria-label') ?? '').trim();
+  const text = (el.textContent ?? '').trim();
+  const source = aria || text;
+  if (!source) return null;
+
+  const lines = source
+    .split(/\n+/)
+    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+  const label = (lines[0] ?? source.replace(/\s+/g, ' ').trim()) || source;
+  const subLabel = lines.length > 1 ? lines.slice(1).join(' ') : undefined;
+  return {
+    label,
+    subLabel,
+    rawText: lines.join(' — '),
+  };
+}
+
+function collectLocationOptions(
+  doc: Document,
+  locationEl: HTMLElement,
+  query: string,
+): FbLocationSuggestion[] {
+  const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const seen = new Set<string>();
+  const results: FbLocationSuggestion[] = [];
+
+  for (const opt of findAutocompleteOptions(doc, locationEl)) {
+    const parsed = parseLocationOption(opt);
+    if (!parsed) continue;
+    const haystack = `${parsed.label} ${parsed.subLabel ?? ''}`.toLowerCase();
+    if (tokens.length > 0 && !tokens.every((token) => haystack.includes(token))) {
+      continue;
+    }
+    const key = parsed.label.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    results.push(parsed);
+  }
+  return results;
+}
+
+/**
+ * Scrapes the Facebook location autocomplete for a keyword (e.g. "bogor"):
+ * types the keyword into the Location field of the create-item form, waits for
+ * suggestions, and returns every option that contains the keyword. These are
+ * the locations actually registered on FB — safe to use as posting targets,
+ * unlike hand-typed cities FB does not know.
+ *
+ * Must run on the Marketplace create-item page (the handler navigates there).
+ */
+export async function searchMarketplaceLocations(
+  action: SearchLocationsAction,
+  doc: Document = document,
+): Promise<FbMarketplaceContentResponse & { locations?: FbLocationSuggestion[] }> {
+  const query = action.query.trim();
+  if (!query) {
+    return { ok: false, error: 'Kata kunci lokasi kosong.' };
+  }
+
+  const languageHint = action.languageHint ?? 'auto';
+  const locationEl = findFieldByLabels(
+    doc,
+    prioritizeLabels(FIELD_LABELS.location, languageHint),
+  );
+  if (!locationEl) {
+    return {
+      ok: false,
+      error:
+        'Kolom Lokasi tidak ditemukan. Buka halaman Buat Listing Facebook Marketplace lalu coba lagi.',
+    };
+  }
+
+  highlightElement(locationEl, 'replay', 450);
+  setReactTextValue(locationEl, query);
+  // setReactTextValue blurs the field, which can close the dropdown; refocus
+  // and re-dispatch input so FB fetches suggestions for the typed keyword.
+  try {
+    locationEl.focus();
+  } catch {
+    // Ignore focus errors.
+  }
+
+  const paceMs = Math.min(Math.max(action.maxDelayMs ?? 0, 0), 4000);
+  const deadline = Date.now() + (paceMs > 0 ? Math.max(paceMs, 2500) : 2500);
+  let locations = collectLocationOptions(doc, locationEl, query);
+  while (locations.length === 0 && Date.now() < deadline) {
+    await sleepJitter(120, 250);
+    locations = collectLocationOptions(doc, locationEl, query);
+  }
+  // One extra settle pass: late-arriving options for the same query.
+  if (locations.length > 0) {
+    await sleepJitter(30, 80);
+    const again = collectLocationOptions(doc, locationEl, query);
+    if (again.length > locations.length) locations = again;
+  }
+
+  // Leave the form clean: clear the probe keyword so it is not mistaken for
+  // the city of a listing being drafted manually.
+  try {
+    if ((locationEl as HTMLInputElement).value === query) {
+      setReactTextValue(locationEl, '');
+    }
+  } catch {
+    // Ignore cleanup errors.
+  }
+
+  if (locations.length === 0) {
+    return {
+      ok: true,
+      locations: [],
+      processedCount: 0,
+      error: `Tidak ada lokasi terdaftar di Facebook yang mengandung "${query}".`,
+    };
+  }
+
+  return { ok: true, locations, processedCount: locations.length };
 }
 
 export async function fillMarketplaceCreateForm(
