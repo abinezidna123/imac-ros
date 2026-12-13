@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "iMacRos — Chrome Macro Recorder & Player",
-  "version": "0.1.4",
+  "name": "iMacRos \u2014 Chrome Macro Recorder & Player",
+  "version": "0.1.5",
   "description": "Classic iMacros-inspired Chrome MV3 macro recorder, editor, and replay engine.",
   "permissions": [
     "sidePanel",
@@ -37,8 +37,12 @@
   },
   "content_scripts": [
     {
-      "matches": ["<all_urls>"],
-      "js": ["content.js"],
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content.js"
+      ],
       "run_at": "document_idle",
       "all_frames": true
     }

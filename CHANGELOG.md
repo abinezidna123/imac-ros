@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.1.5] — 2026-12-13
+
+### Fixed
+- **Location scrape now works on a fresh create page** (`dom-poster.ts`): Facebook only renders the Location field after **Judul**, **Harga**, and **Kategori** are filled. `SEARCH_LOCATIONS` now fills any empty prerequisite with a temporary value (using the Generator's title/price/category when available), waits for the Location field to appear, scrapes the suggestions, then restores the original field values so a half-drafted listing is not altered.
+  - Clearer error when the Location field never appears, explaining the prerequisites.
+  - `SEARCH_LOCATIONS` accepts optional `title`/`price`/`category` context; the Generator panel forwards its current values.
+  - Tests: reveals the field after prerequisites, restores the form, and errors helpfully when it never appears.
+
+---
+
 ## [0.1.4] — 2026-12-13
 
 ### Added

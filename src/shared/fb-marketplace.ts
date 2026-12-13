@@ -168,6 +168,10 @@ export type FbMarketplaceContentAction =
   | {
       kind: 'SEARCH_LOCATIONS';
       query: string;
+      /** Optional context used to reveal the Location field (filled only if empty). */
+      title?: string;
+      price?: string;
+      category?: string;
       minDelayMs?: number;
       maxDelayMs?: number;
       languageHint?: 'auto' | 'id' | 'en';

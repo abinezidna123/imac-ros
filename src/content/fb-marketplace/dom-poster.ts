@@ -300,12 +300,118 @@ function collectLocationOptions(
   return results;
 }
 
+interface FilledPrerequisite {
+  el: HTMLElement;
+  previousValue: string;
+}
+
+function readControlValue(el: HTMLElement): string {
+  const tag = el.tagName.toUpperCase();
+  if (tag === 'INPUT' || tag === 'TEXTAREA') {
+    return (el as HTMLInputElement | HTMLTextAreaElement).value ?? '';
+  }
+  return (el.textContent ?? '').trim();
+}
+
+/**
+ * Facebook only renders the Location field after Title, Price, and Category
+ * are set. Fill any empty prerequisite with a throwaway value so the location
+ * autocomplete becomes available; the caller restores the original values.
+ */
+async function fillLocationPrerequisites(
+  doc: Document,
+  action: SearchLocationsAction,
+  languageHint: 'auto' | 'id' | 'en',
+): Promise<FilledPrerequisite[]> {
+  const filled: FilledPrerequisite[] = [];
+  const optionDelay = Math.min(Math.max(action.maxDelayMs ?? 0, 0), 400);
+
+  const titleValue = action.title?.trim() || 'Cek Lokasi';
+  const priceValue = action.price?.replace(/[^\d]/g, '') || '1000';
+
+  const titleEl = findFieldByLabels(
+    doc,
+    prioritizeLabels(FIELD_LABELS.title, languageHint),
+  );
+  if (titleEl && !readControlValue(titleEl).trim()) {
+    filled.push({ el: titleEl, previousValue: readControlValue(titleEl) });
+    highlightElement(titleEl, 'replay', 450);
+    setReactTextValue(titleEl, titleValue);
+    await sleepJitter(80, 180);
+  }
+
+  const priceEl = findFieldByLabels(
+    doc,
+    prioritizeLabels(FIELD_LABELS.price, languageHint),
+  );
+  if (priceEl && !readControlValue(priceEl).trim()) {
+    filled.push({ el: priceEl, previousValue: readControlValue(priceEl) });
+    highlightElement(priceEl, 'replay', 450);
+    setReactTextValue(priceEl, priceValue);
+    await sleepJitter(80, 180);
+  }
+
+  const categoryLabels = prioritizeLabels(FIELD_LABELS.category, languageHint);
+  const categoryTargets = [
+    action.category?.trim(),
+    'Lain-lain',
+    'Lainnya',
+    'Other',
+    'Miscellaneous',
+  ].filter((value): value is string => Boolean(value));
+  const categoryCombo = findComboboxByLabels(doc, categoryLabels);
+  const categoryEl = categoryCombo ?? findFieldByLabels(doc, categoryLabels);
+  if (categoryEl && !readControlValue(categoryEl).trim()) {
+    filled.push({ el: categoryEl, previousValue: readControlValue(categoryEl) });
+    let selected = false;
+    if (categoryCombo) {
+      selected = await selectSemanticOption(
+        doc,
+        categoryCombo,
+        categoryTargets,
+        optionDelay,
+      );
+      if (
+        !selected &&
+        (categoryCombo.tagName.toUpperCase() === 'INPUT' ||
+          categoryCombo.getAttribute('role') === 'textbox')
+      ) {
+        setReactTextValue(categoryCombo, categoryTargets[0]);
+        selected = true;
+      }
+    }
+    if (!selected) {
+      highlightElement(categoryEl, 'replay', 450);
+      setReactTextValue(categoryEl, categoryTargets[0]);
+    }
+    await sleepJitter(80, 180);
+  }
+
+  return filled;
+}
+
+async function waitForLocationField(
+  doc: Document,
+  labels: readonly string[],
+  deadline: number,
+): Promise<HTMLElement | null> {
+  let locationEl = findFieldByLabels(doc, labels);
+  while (!locationEl && Date.now() < deadline) {
+    await sleepJitter(120, 250);
+    locationEl = findFieldByLabels(doc, labels);
+  }
+  return locationEl;
+}
+
 /**
  * Scrapes the Facebook location autocomplete for a keyword (e.g. "bogor"):
  * types the keyword into the Location field of the create-item form, waits for
  * suggestions, and returns every option that contains the keyword. These are
  * the locations actually registered on FB — safe to use as posting targets,
  * unlike hand-typed cities FB does not know.
+ *
+ * FB only shows the Location field once Title, Price, and Category are filled,
+ * so missing prerequisites are temporarily filled and restored afterwards.
  *
  * Must run on the Marketplace create-item page (the handler navigates there).
  */
@@ -319,15 +425,52 @@ export async function searchMarketplaceLocations(
   }
 
   const languageHint = action.languageHint ?? 'auto';
-  const locationEl = findFieldByLabels(
-    doc,
-    prioritizeLabels(FIELD_LABELS.location, languageHint),
-  );
+  const locationLabels = prioritizeLabels(FIELD_LABELS.location, languageHint);
+
+  const paceMs = Math.min(Math.max(action.maxDelayMs ?? 0, 0), 4000);
+  // With no configured delay (tests / instant mode) don't sit for seconds.
+  const waitBudget = paceMs > 0 ? Math.max(paceMs, 3000) : 800;
+
+  let locationEl = findFieldByLabels(doc, locationLabels);
+  let filledPrerequisites: FilledPrerequisite[] = [];
+  if (!locationEl) {
+    filledPrerequisites = await fillLocationPrerequisites(doc, action, languageHint);
+    locationEl = await waitForLocationField(
+      doc,
+      locationLabels,
+      Date.now() + waitBudget,
+    );
+  }
+
+  const restorePrerequisites = (): void => {
+    for (const field of [...filledPrerequisites].reverse()) {
+      try {
+        setReactTextValue(field.el, field.previousValue);
+      } catch {
+        // Field may have been unmounted while scraping.
+      }
+    }
+    filledPrerequisites = [];
+  };
+
+  try {
+    return await runLocationSearch(doc, locationEl, query, waitBudget);
+  } finally {
+    restorePrerequisites();
+  }
+}
+
+async function runLocationSearch(
+  doc: Document,
+  locationEl: HTMLElement | null,
+  query: string,
+  waitBudget: number,
+): Promise<FbMarketplaceContentResponse & { locations?: FbLocationSuggestion[] }> {
   if (!locationEl) {
     return {
       ok: false,
       error:
-        'Kolom Lokasi tidak ditemukan. Buka halaman Buat Listing Facebook Marketplace lalu coba lagi.',
+        'Kolom Lokasi belum muncul. Isi Judul, Harga, dan Kategori di halaman Buat Listing (atau biarkan ekstensi mengisinya) lalu coba lagi.',
     };
   }
 
@@ -341,9 +484,6 @@ export async function searchMarketplaceLocations(
     // Ignore focus errors.
   }
 
-  const paceMs = Math.min(Math.max(action.maxDelayMs ?? 0, 0), 4000);
-  // With no configured delay (tests / instant mode) don't sit for seconds.
-  const waitBudget = paceMs > 0 ? Math.max(paceMs, 2500) : 600;
   const deadline = Date.now() + waitBudget;
   let locations = collectLocationOptions(doc, locationEl, query);
   while (locations.length === 0 && Date.now() < deadline) {

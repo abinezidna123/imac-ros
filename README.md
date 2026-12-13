@@ -50,7 +50,7 @@ Available tokens: `{n}` (variant number), `{kota}` / `{lokasi}` (target location
 Hand-typed cities often are not registered on Facebook, so posting fails or picks the wrong city. Use **Cek & Rekap Lokasi**:
 
 1. In **Market → Generator**, type a keyword such as `bogor` and click **Scrape dari FB**.
-2. The extension opens the Marketplace create page, types the keyword into the Location field, and collects every suggestion containing it (e.g. *Bogor, Jawa Barat*, *Kota Bogor*, *Kabupaten Bogor*).
+2. The extension opens the Marketplace create page, types the keyword into the Location field, and collects every suggestion containing it (e.g. *Bogor, Jawa Barat*, *Kota Bogor*, *Kabupaten Bogor*). FB only renders the Location field after **Judul**, **Harga**, and **Kategori** are filled, so any of those that are still empty are filled with a temporary example value and cleared again when scraping finishes. Values you typed yourself are left untouched.
 3. Check the locations you want, then click **Pakai sebagai Target Lokasi** — they fill the target-location box and flow into the Generator and into **Ekspor CSV** automatically. **Unduh CSV Lokasi** saves the recap as its own CSV (`query,location,sub_label,registered_in_facebook`).
 4. Locations you typed manually that are not in the scrape are flagged with a warning, so you can drop them before posting.
 

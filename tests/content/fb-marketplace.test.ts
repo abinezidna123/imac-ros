@@ -1356,5 +1356,82 @@ Kota</div>
       expect(res.locations).toEqual([]);
       expect(res.processedCount).toBe(0);
     });
+
+    it('reveals the location field by filling title/price/category first, then restores them', async () => {
+      document.body.innerHTML = `
+        <form id="form3">
+          <label><span>Judul</span><input id="id-title3" type="text" /></label>
+          <label><span>Harga</span><input id="id-price3" type="text" /></label>
+          <label><span>Kategori</span><input id="id-cat3" type="text" /></label>
+        </form>
+      `;
+
+      // Mimics FB: the Location row only appears once the three fields are set.
+      const revealLocation = () => {
+        const title = document.getElementById('id-title3') as HTMLInputElement;
+        const price = document.getElementById('id-price3') as HTMLInputElement;
+        const category = document.getElementById('id-cat3') as HTMLInputElement;
+        if (!title.value.trim() || !price.value.trim() || !category.value.trim()) return;
+        if (document.getElementById('id-loc3')) return;
+        const form = document.getElementById('form3')!;
+        form.insertAdjacentHTML(
+          'beforeend',
+          `
+            <label><span>Lokasi</span><input id="id-loc3" type="text" aria-controls="id-loc-list3" /></label>
+            <div id="id-loc-list3" role="listbox" hidden>
+              <div role="option">Bogor, Jawa Barat</div>
+              <div role="option">Kota Bogor</div>
+            </div>
+          `,
+        );
+        const locInput = document.getElementById('id-loc3') as HTMLInputElement;
+        const locList = document.getElementById('id-loc-list3')!;
+        locInput.addEventListener('input', () => {
+          if (locInput.value.trim()) locList.hidden = false;
+        });
+      };
+      for (const id of ['id-title3', 'id-price3', 'id-cat3']) {
+        document.getElementById(id)!.addEventListener('input', revealLocation);
+      }
+
+      const res = await executeFbMarketplaceAction(
+        {
+          kind: 'SEARCH_LOCATIONS',
+          query: 'bogor',
+          title: 'Rumah Uji Coba',
+          price: '150000000',
+          category: 'Lain-lain',
+          minDelayMs: 0,
+          maxDelayMs: 0,
+        },
+        document,
+      );
+
+      expect(res.ok).toBe(true);
+      expect(res.locations?.map((loc) => loc.label)).toEqual([
+        'Bogor, Jawa Barat',
+        'Kota Bogor',
+      ]);
+      // Throwaway prerequisites are cleared so the user's form is untouched.
+      expect((document.getElementById('id-title3') as HTMLInputElement).value).toBe('');
+      expect((document.getElementById('id-price3') as HTMLInputElement).value).toBe('');
+      expect((document.getElementById('id-cat3') as HTMLInputElement).value).toBe('');
+      expect((document.getElementById('id-loc3') as HTMLInputElement).value).toBe('');
+    });
+
+    it('reports a helpful error when the location field never appears', async () => {
+      document.body.innerHTML = `
+        <label><span>Judul</span><input id="id-title4" type="text" /></label>
+        <label><span>Harga</span><input id="id-price4" type="text" /></label>
+      `;
+
+      const res = await executeFbMarketplaceAction(
+        { kind: 'SEARCH_LOCATIONS', query: 'bogor', minDelayMs: 0, maxDelayMs: 0 },
+        document,
+      );
+
+      expect(res.ok).toBe(false);
+      expect(res.error).toMatch(/Judul, Harga, dan Kategori/);
+    });
   });
 });

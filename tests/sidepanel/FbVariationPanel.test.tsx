@@ -117,7 +117,13 @@ describe('FbVariationPanel', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: /Scrape dari FB/ }));
 
-    await waitFor(() => expect(onSearchLocations).toHaveBeenCalledWith('bogor'));
+    await waitFor(() =>
+      expect(onSearchLocations).toHaveBeenCalledWith('bogor', {
+        title: undefined,
+        price: undefined,
+        category: 'Lain-lain',
+      }),
+    );
     expect(await screen.findByText('Bogor, Jawa Barat')).toBeInTheDocument();
     expect(screen.getByText('Kabupaten Bogor, Jawa Barat')).toBeInTheDocument();
     // Depok does not contain the keyword and must be filtered out.

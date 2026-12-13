@@ -58,8 +58,15 @@ import {
 export interface FbVariationPanelProps {
   listings: FbMarketplaceListingDraft[];
   onAddListings: (items: FbListingCreateInput[]) => Promise<void>;
-  /** Scrapes FB-registered locations for a keyword from the create-item page. */
-  onSearchLocations?: (query: string) => Promise<FbLocationSuggestion[]>;
+  /**
+   * Scrapes FB-registered locations for a keyword from the create-item page.
+   * `context` fills the form's title/price/category when empty so FB reveals
+   * the Location field (it only appears after those are set).
+   */
+  onSearchLocations?: (
+    query: string,
+    context?: { title?: string; price?: string; category?: string },
+  ) => Promise<FbLocationSuggestion[]>;
   onNotify: (message: string, tone?: 'success' | 'error') => void;
 }
 
@@ -184,7 +191,14 @@ export function FbVariationPanel({
     }
     setIsScraping(true);
     try {
-      const raw = await onSearchLocations(keyword);
+      const probeTitle =
+        parseVariationLines(titlePatterns)[0]?.replace(/\{[a-z]+\}/gi, '').trim() ||
+        undefined;
+      const raw = await onSearchLocations(keyword, {
+        title: probeTitle,
+        price: price.trim() || undefined,
+        category: category.trim() || undefined,
+      });
       const filtered = filterLocationsByQuery(raw, keyword);
       if (filtered.length === 0) {
         onNotify(
@@ -666,8 +680,10 @@ export function FbVariationPanel({
           </button>
         </div>
         <p className="text-[10.5px] text-slate-500 dark:text-zinc-500">
-          Membuka halaman Buat Listing Marketplace di tab aktif, mengetik kata kunci di kolom
-          Lokasi, lalu membaca saran lokasi dari Facebook.
+          Membuka halaman Buat Listing Marketplace di tab aktif, lalu mengetik kata kunci di kolom
+          Lokasi. FB baru menampilkan kolom Lokasi setelah Judul, Harga, dan Kategori terisi, jadi
+          kolom yang masih kosong diisi sementara dengan nilai contoh lalu dikosongkan lagi setelah
+          scraper selesai — isian yang sudah kamu ketik tidak diubah.
         </p>
 
         {scrapedLocations.length > 0 && (

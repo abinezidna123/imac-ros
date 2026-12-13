@@ -245,7 +245,10 @@ export function MarketplaceTab({ onExportIimMacro }: MarketplaceTabProps) {
    * SEARCH_LOCATIONS content action against the location autocomplete.
    */
   const handleSearchLocations = useCallback(
-    async (query: string): Promise<FbLocationSuggestion[]> => {
+    async (
+      query: string,
+      context?: { title?: string; price?: string; category?: string },
+    ): Promise<FbLocationSuggestion[]> => {
       const adapter = createFbMarketplaceHostAdapter({
         onLog: (entry) => callbacksRef.current.onLog(entry),
         onProgress: (next) => callbacksRef.current.onProgress(next),
@@ -265,6 +268,9 @@ export function MarketplaceTab({ onExportIimMacro }: MarketplaceTabProps) {
       const res = await adapter.execAction({
         kind: 'SEARCH_LOCATIONS',
         query,
+        title: context?.title,
+        price: context?.price,
+        category: context?.category,
         languageHint: settings.languageHint,
         minDelayMs: settings.minActionDelayMs,
         maxDelayMs: settings.maxActionDelayMs,
