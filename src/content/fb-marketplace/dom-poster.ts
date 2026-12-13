@@ -14,6 +14,7 @@ import {
   findButtonOrMenuItemByLabels,
   findComboboxByLabels,
   findFieldByLabels,
+  getControlLabelCandidates,
   isElementEnabled,
   isElementVisible,
   normalizeLabel,
@@ -252,10 +253,70 @@ async function selectLocationAutocomplete(
   }
 }
 
+const SUB_LABEL_SUFFIXES = [
+  'Kota Administrasi',
+  'Kota',
+  'Kabupaten',
+  'Kecamatan',
+  'Kelurahan',
+  'Desa',
+  'Provinsi',
+  'City',
+  'Town',
+  'Village',
+  'District',
+  'Province',
+];
+
+/**
+ * FB often renders the option's type ("Kota", "Kabupaten") glued to the end
+ * of the label without a line break, e.g. "Ajibarang, Jawa Tengah, IndonesiaKota".
+ */
+function splitTrailingSubLabel(text: string): { main: string; sub?: string } {
+  for (const suffix of SUB_LABEL_SUFFIXES) {
+    if (text.length <= suffix.length) continue;
+    if (!text.toLowerCase().endsWith(suffix.toLowerCase())) continue;
+    const main = text.slice(0, text.length - suffix.length).trimEnd();
+    const lastChar = main.slice(-1);
+    if (/[a-zA-Z0-9.,)]/.test(lastChar)) {
+      return {
+        main: main.replace(/\s+/g, ' ').trim(),
+        sub: text.slice(text.length - suffix.length),
+      };
+    }
+  }
+  return { main: text };
+}
+
+function splitLocationSource(source: string): { label: string; subParts: string[] } {
+  const lines = source
+    .split(/\n+/)
+    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+  const rawParts =
+    lines.length > 1
+      ? lines
+      : source
+          .split(/\s*[·•]\s*/)
+          .map((line) => line.replace(/\s+/g, ' ').trim())
+          .filter(Boolean);
+  // Drop trailing distance snippets ("6.354 orang pern...", "3 km").
+  const withoutDistance = rawParts.filter(
+    (part) => !/^[\d.,]+\s*(orang|km|mi|m)\b/i.test(part),
+  );
+  const parts = withoutDistance.length > 0 ? withoutDistance : rawParts;
+  const commaPart = parts.find((part) => part.includes(','));
+  const candidate = commaPart ?? parts[0] ?? source;
+  const { main, sub } = splitTrailingSubLabel(candidate);
+  const subParts = parts.filter((part) => part !== candidate && part !== main);
+  if (sub) subParts.push(sub);
+  return { label: main || candidate, subParts };
+}
+
 /**
  * Normalizes one autocomplete option element into a location suggestion.
- * FB options often contain two lines (main label + region); the raw text is
- * kept so nothing is lost when the recap CSV is exported.
+ * FB options may use two lines (label + region), " · " separators, or a glued
+ * type suffix; the raw text is kept so nothing is lost in the recap CSV.
  */
 export function parseLocationOption(el: HTMLElement): FbLocationSuggestion | null {
   const aria = (el.getAttribute('aria-label') ?? '').trim();
@@ -263,17 +324,81 @@ export function parseLocationOption(el: HTMLElement): FbLocationSuggestion | nul
   const source = aria || text;
   if (!source) return null;
 
-  const lines = source
-    .split(/\n+/)
-    .map((line) => line.replace(/\s+/g, ' ').trim())
-    .filter(Boolean);
-  const label = (lines[0] ?? source.replace(/\s+/g, ' ').trim()) || source;
-  const subLabel = lines.length > 1 ? lines.slice(1).join(' ') : undefined;
+  const { label, subParts } = splitLocationSource(source);
   return {
     label,
-    subLabel,
-    rawText: lines.join(' — '),
+    subLabel: subParts.length > 0 ? subParts.join(' · ') : undefined,
+    rawText: source.replace(/\s+/g, ' ').trim(),
   };
+}
+
+function getLocationPopupRoot(
+  doc: Document,
+  locationEl: HTMLElement,
+): ParentNode {
+  const controlledId =
+    locationEl.getAttribute('aria-controls') || locationEl.getAttribute('aria-owns');
+  const controlled = controlledId ? doc.getElementById(controlledId) : null;
+  if (controlled && isElementVisible(controlled)) return controlled;
+
+  const visibleListbox = Array.from(
+    doc.querySelectorAll<HTMLElement>('[role="listbox"]'),
+  ).find((node) => isElementVisible(node));
+  if (visibleListbox) return visibleListbox;
+
+  return doc.body ?? doc.documentElement;
+}
+
+/**
+ * Fallback for FB menus that do not expose role="option": scans the popup (or
+ * page) for leaf-ish nodes that look like location suggestions.
+ */
+function findFallbackLocationOptions(
+  doc: Document,
+  locationEl: HTMLElement,
+  tokens: string[],
+): HTMLElement[] {
+  const scope = getLocationPopupRoot(doc, locationEl);
+  const candidates: HTMLElement[] = [];
+
+  for (const node of Array.from(
+    scope.querySelectorAll<HTMLElement>('div, li, span'),
+  )) {
+    if (!isElementVisible(node) || !isElementEnabled(node)) continue;
+    const text = (node.textContent ?? '').replace(/\s+/g, ' ').trim();
+    if (!text || text.length > 240) continue;
+    if (tokens.length > 0) {
+      const haystack = text.toLowerCase();
+      if (!tokens.every((token) => haystack.includes(token))) continue;
+    }
+    const looksLikeSuggestion =
+      /[·•]/.test(text) ||
+      /(kota|kabupaten|kecamatan|kelurahan|desa|city|town|village|district|provinsi|province|jawa|java|sumatra|kalimantan|sulawesi|bali)/i.test(
+        text,
+      );
+    if (!looksLikeSuggestion) continue;
+    if (
+      Array.from(node.children).some(
+        (child) =>
+          (child.textContent ?? '').replace(/\s+/g, ' ').trim() === text,
+      )
+    ) {
+      continue;
+    }
+    candidates.push(node);
+    if (candidates.length >= 40) break;
+  }
+
+  // Keep the deepest nodes only: wrappers containing a real suggestion would
+  // otherwise appear as a bogus duplicate entry.
+  return candidates
+    .filter(
+      (node) =>
+        !candidates.some(
+          (other) => other !== node && node.contains(other),
+        ),
+    )
+    .slice(0, 20);
 }
 
 function collectLocationOptions(
@@ -285,17 +410,27 @@ function collectLocationOptions(
   const seen = new Set<string>();
   const results: FbLocationSuggestion[] = [];
 
-  for (const opt of findAutocompleteOptions(doc, locationEl)) {
-    const parsed = parseLocationOption(opt);
-    if (!parsed) continue;
+  const pushOption = (node: HTMLElement): void => {
+    const parsed = parseLocationOption(node);
+    if (!parsed) return;
     const haystack = `${parsed.label} ${parsed.subLabel ?? ''}`.toLowerCase();
     if (tokens.length > 0 && !tokens.every((token) => haystack.includes(token))) {
-      continue;
+      return;
     }
     const key = parsed.label.toLowerCase();
-    if (seen.has(key)) continue;
+    if (seen.has(key)) return;
     seen.add(key);
     results.push(parsed);
+  };
+
+  for (const opt of findAutocompleteOptions(doc, locationEl)) {
+    pushOption(opt);
+  }
+  if (results.length === 0) {
+    // Role-less menus: FB's own divs only, filtered by the query tokens.
+    for (const opt of findFallbackLocationOptions(doc, locationEl, tokens)) {
+      pushOption(opt);
+    }
   }
   return results;
 }
@@ -303,6 +438,8 @@ function collectLocationOptions(
 interface FilledPrerequisite {
   el: HTMLElement;
   previousValue: string;
+  /** Div-based controls (category) are React-managed; never rewrite their text. */
+  restore: boolean;
 }
 
 function readControlValue(el: HTMLElement): string {
@@ -313,39 +450,262 @@ function readControlValue(el: HTMLElement): string {
   return (el.textContent ?? '').trim();
 }
 
+const GLOBAL_SEARCH_HINTS =
+  /cari di facebook|search facebook|cari marketplace|search marketplace|telusuri/i;
+
+function visibleTextInputs(doc: Document): HTMLInputElement[] {
+  return Array.from(doc.querySelectorAll<HTMLInputElement>('input')).filter(
+    (input) => {
+      const type = (input.getAttribute('type') || 'text').toLowerCase();
+      if (!['text', 'tel', 'number', 'search'].includes(type)) return false;
+      const role = (input.getAttribute('role') || '').toLowerCase();
+      const hints = [
+        input.getAttribute('aria-label') ?? '',
+        input.getAttribute('placeholder') ?? '',
+        input.getAttribute('title') ?? '',
+        input.getAttribute('name') ?? '',
+      ].join(' ');
+      if (
+        type === 'search' ||
+        role === 'searchbox' ||
+        GLOBAL_SEARCH_HINTS.test(hints)
+      ) {
+        return false;
+      }
+      return isElementVisible(input) && isElementEnabled(input);
+    },
+  );
+}
+
+/** Prefer inputs inside the create dialog/form over global page chrome. */
+function scopedTextInputs(doc: Document): HTMLInputElement[] {
+  const inputs = visibleTextInputs(doc);
+  const scoped = inputs.filter(
+    (input) => input.closest('form, [role="dialog"], [aria-modal="true"]') !== null,
+  );
+  return scoped.length > 0 ? scoped : inputs;
+}
+
+function findTitleInput(
+  doc: Document,
+  labels: readonly string[],
+): HTMLInputElement | null {
+  const byLabel = findFieldByLabels(doc, labels);
+  if (byLabel) return byLabel as HTMLInputElement;
+  return scopedTextInputs(doc)[0] ?? null;
+}
+
+function findPriceInput(
+  doc: Document,
+  labels: readonly string[],
+  titleEl: HTMLElement | null,
+): HTMLInputElement | null {
+  const byLabel = findFieldByLabels(doc, labels);
+  if (byLabel) return byLabel as HTMLInputElement;
+
+  const candidates = scopedTextInputs(doc).filter((el) => el !== titleEl);
+  const numeric = candidates.find((el) => {
+    const mode = (el.getAttribute('inputmode') || '').toLowerCase();
+    const type = (el.getAttribute('type') || '').toLowerCase();
+    const hints = getControlLabelCandidates(el, doc).join(' ').toLowerCase();
+    return mode === 'numeric' || type === 'number' || /\brp\b|harga|price/.test(hints);
+  });
+  return numeric ?? candidates[0] ?? null;
+}
+
+const CLICKABLE_SELECTOR =
+  '[role="combobox"], [role="button"], button, [tabindex="0"], [tabindex="-1"]';
+
+function isClickableCandidate(el: Element | null): el is HTMLElement {
+  if (!el) return false;
+  if (!isElementVisible(el) || !isElementEnabled(el)) return false;
+  return (el as HTMLElement).matches(CLICKABLE_SELECTOR);
+}
+
+function findCategoryControl(
+  doc: Document,
+  labels: readonly string[],
+): HTMLElement | null {
+  const combo = findComboboxByLabels(doc, labels);
+  if (combo) return combo;
+
+  const field = findFieldByLabels(doc, labels);
+  if (field) return field;
+
+  let best: HTMLElement | null = null;
+  let bestScore = 0;
+  for (const node of Array.from(
+    doc.querySelectorAll<HTMLElement>(CLICKABLE_SELECTOR),
+  )) {
+    if (!isElementVisible(node) || !isElementEnabled(node)) continue;
+    const score = scoreLabelMatch(getControlLabelCandidates(node, doc), labels);
+    if (score > bestScore) {
+      bestScore = score;
+      best = node;
+    }
+  }
+  if (bestScore > 0) return best;
+
+  // Last resort: an unlabeled clickable sitting next to a visible "Kategori".
+  const normalizedLabels = labels.map((label) => normalizeLabel(label));
+  for (const node of Array.from(
+    doc.querySelectorAll<HTMLElement>('div, span, label, p'),
+  )) {
+    if (!isElementVisible(node)) continue;
+    const ownText = (node.textContent ?? '').replace(/\s+/g, ' ').trim();
+    if (!ownText || !normalizedLabels.includes(normalizeLabel(ownText))) continue;
+
+    let sibling = node.nextElementSibling;
+    while (sibling) {
+      if (isClickableCandidate(sibling)) return sibling;
+      sibling = sibling.nextElementSibling;
+    }
+    let scope = node.parentElement;
+    for (let depth = 0; scope && depth < 3; depth += 1, scope = scope.parentElement) {
+      const control = scope.querySelector<HTMLElement>(CLICKABLE_SELECTOR);
+      if (control && control !== node && isElementVisible(control)) return control;
+    }
+  }
+  return null;
+}
+
+const OPTION_SELECTOR =
+  '[role="option"], [role="menuitem"], [role="button"], button, li, [tabindex="0"], [tabindex="-1"]';
+
+async function clickMatchingOption(
+  doc: Document,
+  control: HTMLElement,
+  targets: readonly string[],
+  delayMs: number,
+): Promise<boolean> {
+  const findBest = (): HTMLElement | null => {
+    let best: HTMLElement | null = null;
+    let bestScore = 0;
+    for (const node of Array.from(
+      doc.querySelectorAll<HTMLElement>(OPTION_SELECTOR),
+    )) {
+      if (node === control || control.contains(node) || node.contains(control)) {
+        continue;
+      }
+      if (!isElementVisible(node) || !isElementEnabled(node)) continue;
+      const label = (node.getAttribute('aria-label') ?? '').trim();
+      const text = (node.textContent ?? '').replace(/\s+/g, ' ').trim();
+      if (!label && !text) continue;
+      // Skip wrappers that merely contain the option (same text as a child).
+      if (
+        text &&
+        Array.from(node.children).some(
+          (child) =>
+            (child.textContent ?? '').replace(/\s+/g, ' ').trim() === text,
+        )
+      ) {
+        continue;
+      }
+      const score = scoreLabelMatch([label, text], targets);
+      if (score > bestScore) {
+        bestScore = score;
+        best = node;
+      }
+    }
+    return bestScore > 0 ? best : null;
+  };
+
+  if (typeof control.focus === 'function') {
+    try {
+      control.focus();
+    } catch {
+      // Ignore focus errors.
+    }
+  }
+  highlightElement(control, 'replay', 400);
+  performMouseClick(control);
+  await sleepJitter(120, 260);
+
+  const deadline = Date.now() + (delayMs > 0 ? Math.min(delayMs, 500) : 900);
+  let option = findBest();
+  while (!option && Date.now() < deadline) {
+    await sleepJitter(60, 130);
+    option = findBest();
+  }
+  if (!option) return false;
+
+  highlightElement(option, 'replay', 400);
+  performMouseClick(option);
+  await sleepJitter(100, 200);
+  return true;
+}
+
+function blurActiveElement(doc: Document): void {
+  const active = doc.activeElement as HTMLElement | null;
+  if (active && typeof active.blur === 'function') {
+    try {
+      active.blur();
+    } catch {
+      // Ignore focus errors.
+    }
+  }
+}
+
+function normalizeProbePrice(raw: string | undefined): string {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return 'Rp 900';
+  if (/(rp|idr)/i.test(trimmed)) return trimmed;
+  const digits = trimmed.replace(/[^\d]/g, '');
+  return digits ? `Rp ${digits}` : trimmed;
+}
+
+interface PrerequisiteFillResult {
+  filled: FilledPrerequisite[];
+  /** Inputs that existed before filling, so the new Location input is detectable. */
+  knownInputs: Set<HTMLElement>;
+}
+
 /**
  * Facebook only renders the Location field after Title, Price, and Category
- * are set. Fill any empty prerequisite with a throwaway value so the location
- * autocomplete becomes available; the caller restores the original values.
+ * are set. This mirrors the recorded macro: type a short title, type the price
+ * as "Rp 900", pick "Lain-lain", then click elsewhere to commit the choice.
+ * Filled inputs are restored afterwards; the category choice is left as-is.
  */
 async function fillLocationPrerequisites(
   doc: Document,
   action: SearchLocationsAction,
   languageHint: 'auto' | 'id' | 'en',
-): Promise<FilledPrerequisite[]> {
+): Promise<PrerequisiteFillResult> {
   const filled: FilledPrerequisite[] = [];
+  const knownInputs = new Set<HTMLElement>(visibleTextInputs(doc));
   const optionDelay = Math.min(Math.max(action.maxDelayMs ?? 0, 0), 400);
 
   const titleValue = action.title?.trim() || 'judul tes';
-  const priceValue = action.price?.replace(/[^\d]/g, '') || '900';
+  const priceValue = normalizeProbePrice(action.price);
 
-  const titleEl = findFieldByLabels(
+  const titleEl = findTitleInput(
     doc,
     prioritizeLabels(FIELD_LABELS.title, languageHint),
   );
+  if (titleEl) knownInputs.add(titleEl);
   if (titleEl && !readControlValue(titleEl).trim()) {
-    filled.push({ el: titleEl, previousValue: readControlValue(titleEl) });
+    filled.push({
+      el: titleEl,
+      previousValue: readControlValue(titleEl),
+      restore: true,
+    });
     highlightElement(titleEl, 'replay', 450);
     setReactTextValue(titleEl, titleValue);
     await sleepJitter(80, 180);
   }
 
-  const priceEl = findFieldByLabels(
+  const priceEl = findPriceInput(
     doc,
     prioritizeLabels(FIELD_LABELS.price, languageHint),
+    titleEl,
   );
+  if (priceEl) knownInputs.add(priceEl);
   if (priceEl && !readControlValue(priceEl).trim()) {
-    filled.push({ el: priceEl, previousValue: readControlValue(priceEl) });
+    filled.push({
+      el: priceEl,
+      previousValue: readControlValue(priceEl),
+      restore: true,
+    });
     highlightElement(priceEl, 'replay', 450);
     setReactTextValue(priceEl, priceValue);
     await sleepJitter(80, 180);
@@ -360,46 +720,92 @@ async function fillLocationPrerequisites(
     'Other',
     'Miscellaneous',
   ].filter((value): value is string => Boolean(value));
-  const categoryCombo = findComboboxByLabels(doc, categoryLabels);
-  const categoryEl = categoryCombo ?? findFieldByLabels(doc, categoryLabels);
-  if (categoryEl && !readControlValue(categoryEl).trim()) {
-    filled.push({ el: categoryEl, previousValue: readControlValue(categoryEl) });
-    let selected = false;
-    if (categoryCombo) {
-      selected = await selectSemanticOption(
+  const categoryControl = findCategoryControl(doc, categoryLabels);
+  if (categoryControl) {
+    const current = readControlValue(categoryControl);
+    const alreadyChosen = /lain|other|misc/i.test(current);
+    if (!alreadyChosen) {
+      const isTextControl =
+        categoryControl.tagName.toUpperCase() === 'INPUT' ||
+        categoryControl.tagName.toUpperCase() === 'TEXTAREA';
+      filled.push({
+        el: categoryControl,
+        previousValue: current,
+        restore: isTextControl,
+      });
+
+      let selected = await clickMatchingOption(
         doc,
-        categoryCombo,
+        categoryControl,
         categoryTargets,
         optionDelay,
       );
-      if (
-        !selected &&
-        (categoryCombo.tagName.toUpperCase() === 'INPUT' ||
-          categoryCombo.getAttribute('role') === 'textbox')
-      ) {
-        setReactTextValue(categoryCombo, categoryTargets[0]);
+      if (!selected) {
+        // Alternative menu implementations (role=listbox/option).
+        selected = await selectSemanticOption(
+          doc,
+          categoryControl,
+          categoryTargets,
+          optionDelay,
+        );
+      }
+      if (!selected && isTextControl) {
+        setReactTextValue(categoryControl, categoryTargets[0]);
         selected = true;
       }
+      // Close the menu and let FB commit the selection before the Location
+      // field is rendered.
+      blurActiveElement(doc);
+      performMouseClick(doc.body ?? doc.documentElement);
+      await sleepJitter(120, 260);
     }
-    if (!selected) {
-      highlightElement(categoryEl, 'replay', 450);
-      setReactTextValue(categoryEl, categoryTargets[0]);
-    }
-    await sleepJitter(80, 180);
   }
 
-  return filled;
+  return { filled, knownInputs };
+}
+
+function findFreshLocationInput(
+  doc: Document,
+  knownInputs: Set<HTMLElement>,
+): HTMLElement | null {
+  const fresh = visibleTextInputs(doc).filter((input) => !knownInputs.has(input));
+  if (fresh.length === 0) return null;
+
+  const hinted = fresh.find((input) => {
+    const hints = [
+      input.getAttribute('aria-label') ?? '',
+      input.getAttribute('placeholder') ?? '',
+      input.getAttribute('title') ?? '',
+    ]
+      .join(' ')
+      .toLowerCase();
+    return /lokasi|location|\bkota\b|\bcity\b/.test(hints);
+  });
+  if (hinted) return hinted;
+
+  const autocomplete = fresh.find(
+    (input) =>
+      input.getAttribute('aria-controls') || input.getAttribute('aria-owns'),
+  );
+  return autocomplete ?? fresh[0] ?? null;
 }
 
 async function waitForLocationField(
   doc: Document,
   labels: readonly string[],
+  knownInputs: Set<HTMLElement>,
   deadline: number,
 ): Promise<HTMLElement | null> {
-  let locationEl = findFieldByLabels(doc, labels);
+  const find = (): HTMLElement | null => {
+    const byLabel = findFieldByLabels(doc, labels);
+    if (byLabel) return byLabel;
+    return findFreshLocationInput(doc, knownInputs);
+  };
+
+  let locationEl = find();
   while (!locationEl && Date.now() < deadline) {
     await sleepJitter(120, 250);
-    locationEl = findFieldByLabels(doc, labels);
+    locationEl = find();
   }
   return locationEl;
 }
@@ -430,21 +836,26 @@ export async function searchMarketplaceLocations(
 
   const paceMs = Math.min(Math.max(action.maxDelayMs ?? 0, 0), 4000);
   // With no configured delay (tests / instant mode) don't sit for seconds.
-  const waitBudget = paceMs > 0 ? Math.max(paceMs, 3000) : 800;
+  const waitBudget = paceMs > 0 ? Math.max(paceMs, 6000) : 900;
 
   let locationEl = findFieldByLabels(doc, locationLabels);
   let filledPrerequisites: FilledPrerequisite[] = [];
+  let knownInputs = new Set<HTMLElement>();
   if (!locationEl) {
-    filledPrerequisites = await fillLocationPrerequisites(doc, action, languageHint);
+    const result = await fillLocationPrerequisites(doc, action, languageHint);
+    filledPrerequisites = result.filled;
+    knownInputs = result.knownInputs;
     locationEl = await waitForLocationField(
       doc,
       locationLabels,
+      knownInputs,
       Date.now() + waitBudget,
     );
   }
 
   const restorePrerequisites = (): void => {
     for (const field of [...filledPrerequisites].reverse()) {
+      if (!field.restore) continue;
       try {
         setReactTextValue(field.el, field.previousValue);
       } catch {

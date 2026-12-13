@@ -1416,12 +1416,72 @@ Kota</div>
         'Kota Bogor',
       ]);
       // Short fixed probe values are used automatically.
-      expect(probeValues).toEqual([{ title: 'judul tes', price: '900', category: 'Lain-Lain' }]);
+      expect(probeValues).toEqual([
+        { title: 'judul tes', price: 'Rp 900', category: 'Lain-Lain' },
+      ]);
       // Throwaway prerequisites are cleared so the user's form is untouched.
       expect((document.getElementById('id-title3') as HTMLInputElement).value).toBe('');
       expect((document.getElementById('id-price3') as HTMLInputElement).value).toBe('');
       expect((document.getElementById('id-cat3') as HTMLInputElement).value).toBe('');
       expect((document.getElementById('id-loc3') as HTMLInputElement).value).toBe('');
+    });
+
+    it('mimics the recorded macro on unlabeled fields: types title/price, picks Lain-lain, then reads role-less suggestions', async () => {
+      document.body.innerHTML = `
+        <div id="create-root">
+          <input id="rec-title" type="text" />
+          <input id="rec-price" type="text" inputmode="numeric" />
+          <div id="rec-cat" role="combobox" aria-label="Kategori" tabindex="0">Pilih kategori</div>
+          <div id="rec-cat-menu" hidden>
+            <div role="button">Lain-lain</div>
+            <div role="button">Rumah</div>
+          </div>
+        </div>
+      `;
+
+      const catControl = document.getElementById('rec-cat')!;
+      catControl.addEventListener('click', () => {
+        document.getElementById('rec-cat-menu')!.hidden = false;
+      });
+      document
+        .querySelector('#rec-cat-menu [role="button"]')!
+        .addEventListener('click', () => {
+          // FB only mounts the Location field after a category is chosen.
+          if (document.getElementById('rec-loc')) return;
+          document.getElementById('create-root')!.insertAdjacentHTML(
+            'beforeend',
+            `
+              <input id="rec-loc" type="text" />
+              <div id="rec-loc-menu" hidden>
+                <div>Ajibarang Kulonadm · Ajibarang Kulon, Central Java · 6.354 orang</div>
+                <div>Ajibarang, Jawa Tengah, IndonesiaKota</div>
+                <div>Purwokerto, Jawa Tengah, IndonesiaKota</div>
+              </div>
+            `,
+          );
+          const loc = document.getElementById('rec-loc') as HTMLInputElement;
+          const menu = document.getElementById('rec-loc-menu')!;
+          loc.addEventListener('input', () => {
+            if (loc.value.trim()) menu.hidden = false;
+          });
+        });
+
+      const res = await executeFbMarketplaceAction(
+        { kind: 'SEARCH_LOCATIONS', query: 'ajibarang', minDelayMs: 0, maxDelayMs: 0 },
+        document,
+      );
+
+      expect(res.ok).toBe(true);
+      expect(res.locations?.map((loc) => loc.label)).toEqual([
+        'Ajibarang Kulon, Central Java',
+        'Ajibarang, Jawa Tengah, Indonesia',
+      ]);
+      expect(res.locations?.[0].subLabel).toContain('Ajibarang Kulonadm');
+      expect(res.locations?.[1].subLabel).toBe('Kota');
+      // Probe values are cleared again.
+      expect((document.getElementById('rec-title') as HTMLInputElement).value).toBe('');
+      expect((document.getElementById('rec-price') as HTMLInputElement).value).toBe('');
+      expect((document.getElementById('rec-loc') as HTMLInputElement).value).toBe('');
     });
 
     it('reports a helpful error when the location field never appears', async () => {

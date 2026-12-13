@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.7] — 2026-12-13
+
+### Fixed
+- **Location scrape now mirrors the working iMacros recording** (`scrapelokasi.iim`): type `judul tes`, type `Rp 900`, click the category control, pick `Lain-lain`, click outside, then type the location keyword.
+  - Inputs are found by label first, then by position/`inputmode` when FB provides no labels (`_r_3u_`-style React inputs).
+  - Category falls back to any clickable labeled “Kategori”, clicks its popup option, and commits with an outside click.
+  - Location field is detected by label or as the newly appeared autocomplete input.
+  - Suggestions are read from `role="option"` menus, or from plain FB divs containing `·`/region text when the popup exposes no option roles; labels are cleaned of glued type suffixes (`...IndonesiaKota`) and distance snippets.
+- Tests reproduce the recorded DOM flow (unlabeled inputs, category menu, role-less suggestions).
+
+---
+
 ## [0.1.6] — 2026-12-13
 
 ### Changed

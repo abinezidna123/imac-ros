@@ -195,7 +195,7 @@ export function FbVariationPanel({
       // clears them again afterwards.
       const raw = await onSearchLocations(keyword, {
         title: 'judul tes',
-        price: '900',
+        price: 'Rp 900',
         category: 'Lain-Lain',
       });
       const filtered = filterLocationsByQuery(raw, keyword);
@@ -681,7 +681,7 @@ export function FbVariationPanel({
         <p className="text-[10.5px] text-slate-500 dark:text-zinc-500">
           Membuka halaman Buat Listing Marketplace di tab aktif, mengisi otomatis Judul{' '}
           <span className="font-mono">judul tes</span>, Harga{' '}
-          <span className="font-mono">900</span>, dan Kategori{' '}
+          <span className="font-mono">Rp 900</span>, dan Kategori{' '}
           <span className="font-mono">Lain-Lain</span> bila masih kosong (FB baru menampilkan kolom
           Lokasi setelah ketiganya terisi), lalu mengetik kata kunci. Setelah selesai, isian
           sementara itu dikosongkan lagi — isian yang sudah kamu ketik sendiri tidak diubah.

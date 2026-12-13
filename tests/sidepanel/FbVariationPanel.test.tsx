@@ -120,7 +120,7 @@ describe('FbVariationPanel', () => {
     await waitFor(() =>
       expect(onSearchLocations).toHaveBeenCalledWith('bogor', {
         title: 'judul tes',
-        price: '900',
+        price: 'Rp 900',
         category: 'Lain-Lain',
       }),
     );
