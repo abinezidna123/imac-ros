@@ -56,6 +56,17 @@ export type {
   FbVariationResult,
 } from './variation-generator';
 export {
+  generateVariationsWithAi,
+  parseAiVariationResponse,
+  resolveChatCompletionsUrl,
+  validateAiConfig,
+} from './ai-generator';
+export type {
+  AiFetchFn,
+  AiVariationConfig,
+  AiVariationResult,
+} from './ai-generator';
+export {
   filterLocationsByQuery,
   formatLocationsToCsv,
   mergeLocationSuggestions,

@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.1.4] — 2026-12-13
+
+### Added
+- **Optional AI title/description drafting** (`FbVariationPanel.tsx`, `ai-generator.ts`, `ai-settings.ts`): Market → Generator gains an AI section where you configure **Base URL**, **API Key**, and **Model** for any OpenAI-compatible endpoint (OpenAI, DeepSeek, OpenRouter, or local Ollama/LM Studio). Clicking **Buatkan Judul & Deskripsi dengan AI** appends the model's ideas to the title-pattern/description boxes for review — nothing posts automatically.
+  - Key can be left empty for local servers without auth; settings persist only in local browser storage and the key is sent solely to your Base URL.
+  - Existing price/category/target locations are passed as context; responses are parsed leniently (fenced/prose-wrapped JSON).
+  - The manual token generator remains the default and works fully offline.
+- **Tests** for endpoint normalization, config validation, response parsing, authenticated/unauthenticated requests, HTTP error surfacing, settings persistence, and the panel AI flow.
+
+---
+
 ## [0.1.3] — 2026-12-13
 
 ### Added

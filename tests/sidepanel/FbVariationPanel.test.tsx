@@ -6,7 +6,13 @@ import { FbVariationPanel } from '../../src/sidepanel/components/marketplace/FbV
 describe('FbVariationPanel', () => {
   afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    try {
+      globalThis.localStorage.clear();
+    } catch {
+      // ignore
+    }
   });
 
   it('generates variants from title patterns and locations and sends them to the queue', async () => {
@@ -129,5 +135,74 @@ describe('FbVariationPanel', () => {
     expect(targetTextarea.value).toContain('Bogor, Jawa Barat');
     expect(targetTextarea.value).toContain('Kabupaten Bogor, Jawa Barat');
     expect(targetTextarea.value).toContain('Bogor Raya Fiktif');
+  });
+
+  it('optionally uses the configured AI endpoint to add title/description ideas', async () => {
+    const onNotify = vi.fn();
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                titles: ['Rumah Asri di {kota} Dekat Kampus'],
+                descriptions: ['Rumah asri di {lokasi}, harga {harga}, siap huni.'],
+              }),
+            },
+          },
+        ],
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <FbVariationPanel
+        listings={[]}
+        onAddListings={vi.fn().mockResolvedValue(undefined)}
+        onNotify={onNotify}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText('AI Base URL'), {
+      target: { value: 'https://proxy.example/v1' },
+    });
+    fireEvent.change(screen.getByLabelText('AI API Key'), {
+      target: { value: 'sk-panel-test' },
+    });
+    fireEvent.change(screen.getByLabelText('AI Model'), {
+      target: { value: 'deepseek-chat' },
+    });
+    fireEvent.change(screen.getByLabelText('Topik iklan AI'), {
+      target: { value: 'Rumah minimalis siap huni' },
+    });
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Buatkan Judul & Deskripsi dengan AI/ }),
+    );
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('https://proxy.example/v1/chat/completions');
+    expect(init.headers.Authorization).toBe('Bearer sk-panel-test');
+    expect(JSON.parse(init.body).model).toBe('deepseek-chat');
+
+    await waitFor(() =>
+      expect(
+        (screen.getByPlaceholderText(/Rumah Minimalis di/) as HTMLTextAreaElement).value,
+      ).toContain('Rumah Asri di {kota} Dekat Kampus'),
+    );
+    expect(
+      (screen.getByPlaceholderText(/strategis di/) as HTMLTextAreaElement).value,
+    ).toContain('Rumah asri di {lokasi}');
+    expect(onNotify).toHaveBeenCalledWith(
+      expect.stringContaining('AI membuat 1 judul'),
+      'success',
+    );
+    // Key was persisted locally for the next visit.
+    await waitFor(() =>
+      expect(globalThis.localStorage.getItem('imacros_ai_variation_v1')).toContain('sk-panel-test'),
+    );
   });
 });

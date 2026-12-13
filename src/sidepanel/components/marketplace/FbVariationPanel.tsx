@@ -1,9 +1,13 @@
 import {
   AlertTriangle,
+  Bot,
   CheckCircle2,
   Copy,
   Download,
+  Eye,
+  EyeOff,
   Image as ImageIcon,
+  KeyRound,
   Layers,
   MapPin,
   Plus,
@@ -13,11 +17,12 @@ import {
   Upload,
   Wand2,
 } from 'lucide-react';
-import { type ChangeEvent, useMemo, useRef, useState } from 'react';
+import { type ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   filterLocationsByQuery,
   formatLocationsToCsv,
   generateListingVariations,
+  generateVariationsWithAi,
   mergeLocationSuggestions,
   parseVariationLines,
   validateManualLocations,
@@ -36,6 +41,13 @@ import {
   savePhotoPayload,
 } from '../../../shared/media-store';
 import { generateCoverVariants } from '../../utils/cover-variants';
+import {
+  DEFAULT_AI_SETTINGS,
+  loadAiSettings,
+  saveAiSettings,
+  toAiConfig,
+  type AiSettings,
+} from '../../utils/ai-settings';
 import { downloadTextFile } from '../../utils/csv-export';
 import {
   AVAILABILITY_OPTIONS,
@@ -58,6 +70,20 @@ function splitCsvInput(raw: string): string[] {
     .split(/[,;|]/)
     .map((value) => value.trim())
     .filter((value) => value.length > 0);
+}
+
+function appendUniqueLines(existingRaw: string, added: string[]): string {
+  const existing = parseVariationLines(existingRaw);
+  const keys = new Set(existing.map((line) => line.toLowerCase()));
+  const next = [...existing];
+  for (const line of added) {
+    const cleaned = line.trim();
+    if (cleaned && !keys.has(cleaned.toLowerCase())) {
+      next.push(cleaned);
+      keys.add(cleaned.toLowerCase());
+    }
+  }
+  return next.join('\n');
 }
 
 export function FbVariationPanel({
@@ -95,6 +121,31 @@ export function FbVariationPanel({
   const [scrapedLocations, setScrapedLocations] = useState<FbLocationSuggestion[]>([]);
   const [selectedLocLabels, setSelectedLocLabels] = useState<string[]>([]);
   const [isScraping, setIsScraping] = useState(false);
+
+  // Optional AI (OpenAI-compatible). Empty key = local server without auth.
+  const [aiSettings, setAiSettings] = useState<AiSettings>({ ...DEFAULT_AI_SETTINGS });
+  const [aiTopic, setAiTopic] = useState('');
+  const [aiCount, setAiCount] = useState('5');
+  const [isAiWorking, setIsAiWorking] = useState(false);
+  const [showAiKey, setShowAiKey] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadAiSettings().then((loaded) => {
+      if (!cancelled) setAiSettings(loaded);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const updateAiSettings = (patch: Partial<AiSettings>) => {
+    setAiSettings((prev) => {
+      const next = { ...prev, ...patch };
+      void saveAiSettings(next);
+      return next;
+    });
+  };
 
   const coverInputRef = useRef<HTMLInputElement | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
@@ -207,6 +258,46 @@ export function FbVariationPanel({
     onNotify(`CSV ${chosen.length} lokasi disimpan.`, 'success');
   };
 
+  const handleAiGenerate = async () => {
+    const topic =
+      aiTopic.trim() || parseVariationLines(titlePatterns)[0]?.trim() || '';
+    if (!topic) {
+      onNotify('Isi Topik iklan AI (atau pilih template listing) dulu.', 'error');
+      return;
+    }
+    setIsAiWorking(true);
+    try {
+      const result = await generateVariationsWithAi(
+        toAiConfig(aiSettings, {
+          topic,
+          count: Number(aiCount) || 5,
+          price,
+          category,
+          locations: parseVariationLines(locations),
+        }),
+      );
+      if (result.titles.length > 0) {
+        setTitlePatterns((prev) => appendUniqueLines(prev, result.titles));
+      }
+      if (result.descriptions.length > 0) {
+        setDescriptionTemplates((prev) =>
+          appendUniqueLines(prev, result.descriptions),
+        );
+      }
+      onNotify(
+        `AI membuat ${result.titles.length} judul dan ${result.descriptions.length} deskripsi. Periksa di kotak pola judul/deskripsi, lalu Buat Variasi.`,
+        'success',
+      );
+    } catch (error) {
+      onNotify(
+        error instanceof Error ? error.message : 'AI gagal membuat variasi.',
+        'error',
+      );
+    } finally {
+      setIsAiWorking(false);
+    }
+  };
+
   const applyTemplate = async (id: string) => {
     setBaseId(id);
     const draft = listings.find((item) => item.id === id);
@@ -214,6 +305,7 @@ export function FbVariationPanel({
       return;
     }
     setTitlePatterns(draft.title);
+    setAiTopic(draft.title);
     setDescriptionTemplates(draft.description);
     setLocations((prev) => prev || draft.location);
     setPrice(draft.price);
@@ -649,6 +741,124 @@ export function FbVariationPanel({
             )}
           </div>
         )}
+      </section>
+
+      {/* Optional AI (OpenAI-compatible) */}
+      <section className="space-y-2.5 bg-violet-50/60 p-3 dark:bg-violet-950/25">
+        <div className="min-w-0">
+          <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-zinc-100">
+            <Bot className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" aria-hidden="true" />
+            AI Buat Judul &amp; Deskripsi <span className="font-normal text-slate-500 dark:text-zinc-500">(opsional)</span>
+          </h3>
+          <p className="mt-0.5 text-[11px] leading-snug text-slate-600 dark:text-zinc-400">
+            Pakai endpoint OpenAI-compatible apa saja (OpenAI, DeepSeek, OpenRouter, Ollama/LM Studio
+            lokal). Tanpa konfigurasi ini, generator pola manual di atas tetap berjalan seperti biasa.
+            Key hanya disimpan lokal di browser ini dan dikirim ke Base URL yang kamu isi sendiri.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 gap-1.5">
+          <label className="col-span-2 space-y-1">
+            <span className="text-[11px] font-medium text-slate-700 dark:text-zinc-300">AI Base URL</span>
+            <input
+              type="url"
+              value={aiSettings.baseUrl}
+              onChange={(event) => updateAiSettings({ baseUrl: event.target.value })}
+              placeholder="https://api.openai.com/v1"
+              aria-label="AI Base URL"
+              autoComplete="off"
+              spellCheck={false}
+              className="h-8 w-full rounded-md border border-slate-200 bg-white px-2 font-mono text-[11px] dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="text-[11px] font-medium text-slate-700 dark:text-zinc-300">AI Model</span>
+            <input
+              type="text"
+              list="fb-ai-models"
+              value={aiSettings.model}
+              onChange={(event) => updateAiSettings({ model: event.target.value })}
+              placeholder="gpt-4o-mini"
+              aria-label="AI Model"
+              autoComplete="off"
+              spellCheck={false}
+              className="h-8 w-full rounded-md border border-slate-200 bg-white px-2 font-mono text-[11px] dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+            />
+            <datalist id="fb-ai-models">
+              <option value="gpt-4o-mini" />
+              <option value="gpt-4o" />
+              <option value="gpt-4.1-mini" />
+              <option value="deepseek-chat" />
+              <option value="deepseek-reasoner" />
+            </datalist>
+          </label>
+          <label className="w-20 space-y-1">
+            <span className="text-[11px] font-medium text-slate-700 dark:text-zinc-300">AI Jumlah ide</span>
+            <input
+              type="number"
+              min={1}
+              max={10}
+              value={aiCount}
+              onChange={(event) => setAiCount(event.target.value)}
+              aria-label="AI Jumlah ide"
+              className="h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-xs dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+            />
+          </label>
+        </div>
+
+        <label className="block space-y-1">
+          <span className="flex items-center gap-1 text-[11px] font-medium text-slate-700 dark:text-zinc-300">
+            <KeyRound className="h-3 w-3" aria-hidden="true" />
+            AI API Key <span className="font-normal text-slate-500 dark:text-zinc-500">(kosongkan untuk server lokal tanpa auth, mis. Ollama)</span>
+          </span>
+          <span className="flex gap-1.5">
+            <input
+              type={showAiKey ? 'text' : 'password'}
+              value={aiSettings.apiKey}
+              onChange={(event) => updateAiSettings({ apiKey: event.target.value })}
+              placeholder="sk-..."
+              aria-label="AI API Key"
+              autoComplete="off"
+              spellCheck={false}
+              className="h-8 min-w-0 flex-1 rounded-md border border-slate-200 bg-white px-2 font-mono text-[11px] dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+            />
+            <button
+              type="button"
+              onClick={() => setShowAiKey((prev) => !prev)}
+              aria-label={showAiKey ? 'Sembunyikan API key' : 'Tampilkan API key'}
+              className="inline-flex h-8 shrink-0 items-center rounded-md border border-slate-200 bg-white px-2 text-slate-600 hover:bg-slate-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
+            >
+              {showAiKey ? <EyeOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Eye className="h-3.5 w-3.5" aria-hidden="true" />}
+            </button>
+          </span>
+        </label>
+
+        <label className="block space-y-1">
+          <span className="text-[11px] font-medium text-slate-700 dark:text-zinc-300">Topik iklan AI</span>
+          <textarea
+            value={aiTopic}
+            onChange={(event) => setAiTopic(event.target.value)}
+            rows={2}
+            placeholder="Rumah minimalis 2 lantai siap huni, 3 kamar, dekat kampus, bisa KPR"
+            aria-label="Topik iklan AI"
+            className="w-full rounded-md border border-slate-200 bg-white p-2 text-[11px] text-slate-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+          />
+        </label>
+
+        <button
+          type="button"
+          onClick={() => void handleAiGenerate()}
+          disabled={isAiWorking || isWorking}
+          className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md bg-violet-700 px-3 text-xs font-medium text-white hover:bg-violet-800 disabled:opacity-45"
+        >
+          <Bot className="h-3.5 w-3.5" aria-hidden="true" />
+          {isAiWorking ? 'Meminta ke AI...' : 'Buatkan Judul & Deskripsi dengan AI'}
+        </button>
+        <p className="text-[10.5px] text-slate-500 dark:text-zinc-500">
+          Hasil AI ditambahkan ke kotak Pola Judul dan Variasi Deskripsi di atas (tidak langsung
+          posting) — periksa/edit dulu sebelum Buat Variasi. Harga, kategori, dan target lokasi
+          yang sudah diisi ikut dikirim sebagai konteks.
+        </p>
       </section>
 
       {/* Photo pools */}

@@ -54,6 +54,17 @@ Hand-typed cities often are not registered on Facebook, so posting fails or pick
 3. Check the locations you want, then click **Pakai sebagai Target Lokasi** — they fill the target-location box and flow into the Generator and into **Ekspor CSV** automatically. **Unduh CSV Lokasi** saves the recap as its own CSV (`query,location,sub_label,registered_in_facebook`).
 4. Locations you typed manually that are not in the scrape are flagged with a warning, so you can drop them before posting.
 
+### AI Opsional (Judul & Deskripsi)
+
+The Generator works fully offline with manual patterns. Optionally, you can let an AI draft extra title/description ideas:
+
+1. In **Market → Generator**, open the **AI** section.
+2. Fill in **Base URL** (any OpenAI-compatible endpoint, e.g. `https://api.openai.com/v1`, DeepSeek, OpenRouter, or a local Ollama/LM Studio `http://localhost:11434/v1`), **API Key** (leave empty for local servers without auth), and **Model**.
+3. Enter a topic brief and click **Buatkan Judul & Deskripsi dengan AI**. Results are *appended* to the title-pattern and description boxes for you to review/edit — nothing posts automatically.
+4. Continue with the normal **Buat Variasi & Tambah ke Antrean** step.
+
+Settings are stored only in this browser (`chrome.storage.local`) and the key is sent solely to your configured Base URL. The manual/token generator remains the default.
+
 ### Foto di CSV (`photo_ids`)
 
 CSV export now includes a `photo_ids` column (semicolon-separated, in upload order — first ID is the cover). Photos themselves live in the extension's local media store (IndexedDB), not as file paths: when posting, the extension reads each photo by ID and uploads it to Facebook. Re-importing a CSV with `photo_ids` re-attaches those same photos. Files exported before this column existed have no `photo_ids` — re-export after updating to get it.

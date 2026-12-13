@@ -342,7 +342,9 @@ export async function searchMarketplaceLocations(
   }
 
   const paceMs = Math.min(Math.max(action.maxDelayMs ?? 0, 0), 4000);
-  const deadline = Date.now() + (paceMs > 0 ? Math.max(paceMs, 2500) : 2500);
+  // With no configured delay (tests / instant mode) don't sit for seconds.
+  const waitBudget = paceMs > 0 ? Math.max(paceMs, 2500) : 600;
+  const deadline = Date.now() + waitBudget;
   let locations = collectLocationOptions(doc, locationEl, query);
   while (locations.length === 0 && Date.now() < deadline) {
     await sleepJitter(120, 250);

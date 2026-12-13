@@ -8,7 +8,7 @@ This document helps another agent pick up and continue work on iMacRos, a Chrome
 - **Git repo**: Public on GitHub, branch `main` — https://github.com/abinezidna123/imac-ros
 - **Last commit**: run `git log -1 --oneline` for the current head
 
-## Latest: Generator Variasi Listing (v0.1.2) + Cek Lokasi FB (v0.1.3)
+## Latest: Generator Variasi + Cek Lokasi FB + AI Opsional (v0.1.2 → v0.1.4)
 
 | Item | File | Status |
 |------|------|--------|
@@ -19,7 +19,8 @@ This document helps another agent pick up and continue work on iMacRos, a Chrome
 | Published-link capture | `src/content/fb-marketplace/dom-updater.ts`, `index.ts` | Done |
 | Cek lokasi FB (scrape `SEARCH_LOCATIONS` + rekap CSV) | `src/content/fb-marketplace/dom-poster.ts`, `src/modules/fb-marketplace/location-search.ts`, `FbVariationPanel.tsx` | Done (v0.1.3) |
 | CSV `photo_ids` (export/import) | `src/modules/fb-marketplace/csv-import.ts` | Done (v0.1.3) |
-| Unit tests | `tests/modules/fb-marketplace-variation.test.ts`, `tests/content/fb-marketplace.test.ts` | Done |
+| AI opsional (base URL/key/model) | `src/modules/fb-marketplace/ai-generator.ts`, `src/sidepanel/utils/ai-settings.ts`, `FbVariationPanel.tsx` | Done (v0.1.4) |
+| Unit tests | `tests/modules/fb-marketplace-variation.test.ts`, `tests/modules/fb-marketplace-locations.test.ts`, `tests/modules/fb-marketplace-ai.test.ts`, `tests/content/fb-marketplace.test.ts`, `tests/sidepanel/FbVariationPanel.test.tsx` | Done |
 
 How it works:
 
@@ -28,8 +29,11 @@ How it works:
 - Description templates and gallery photos rotate; each variant gets its own cover from the cover pool.
 - Cover variants can be generated from a single photo (zoom, flip, rotation, colour grading).
 - SKUs auto-number as `PREFIX-01`, `PREFIX-02`, and so on.
+- **Cek Lokasi**: keyword → `SEARCH_LOCATIONS` scrapes FB's location autocomplete; results can become targets or a recap CSV; unregistered manual cities are flagged.
+- **CSV**: includes `photo_ids` (local media-store IDs, first = cover) so re-import keeps photos.
+- **AI (optional)**: OpenAI-compatible Base URL/Key/Model stored in `chrome.storage.local`; AI adds title/description ideas only when clicked.
 
-All existing tests pass: **151/151 across 18 files**.
+All existing tests pass: **158/158 across 19 files**.
 
 ## Earlier: Tutorial & Panduan Feature
 
