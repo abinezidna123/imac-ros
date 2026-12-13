@@ -1366,6 +1366,7 @@ Kota</div>
         </form>
       `;
 
+      const probeValues: Array<{ title: string; price: string; category: string }> = [];
       // Mimics FB: the Location row only appears once the three fields are set.
       const revealLocation = () => {
         const title = document.getElementById('id-title3') as HTMLInputElement;
@@ -1373,6 +1374,11 @@ Kota</div>
         const category = document.getElementById('id-cat3') as HTMLInputElement;
         if (!title.value.trim() || !price.value.trim() || !category.value.trim()) return;
         if (document.getElementById('id-loc3')) return;
+        probeValues.push({
+          title: title.value,
+          price: price.value,
+          category: category.value,
+        });
         const form = document.getElementById('form3')!;
         form.insertAdjacentHTML(
           'beforeend',
@@ -1398,9 +1404,6 @@ Kota</div>
         {
           kind: 'SEARCH_LOCATIONS',
           query: 'bogor',
-          title: 'Rumah Uji Coba',
-          price: '150000000',
-          category: 'Lain-lain',
           minDelayMs: 0,
           maxDelayMs: 0,
         },
@@ -1412,6 +1415,8 @@ Kota</div>
         'Bogor, Jawa Barat',
         'Kota Bogor',
       ]);
+      // Short fixed probe values are used automatically.
+      expect(probeValues).toEqual([{ title: 'judul tes', price: '900', category: 'Lain-Lain' }]);
       // Throwaway prerequisites are cleared so the user's form is untouched.
       expect((document.getElementById('id-title3') as HTMLInputElement).value).toBe('');
       expect((document.getElementById('id-price3') as HTMLInputElement).value).toBe('');

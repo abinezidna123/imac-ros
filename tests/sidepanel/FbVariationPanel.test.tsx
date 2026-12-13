@@ -119,9 +119,9 @@ describe('FbVariationPanel', () => {
 
     await waitFor(() =>
       expect(onSearchLocations).toHaveBeenCalledWith('bogor', {
-        title: undefined,
-        price: undefined,
-        category: 'Lain-lain',
+        title: 'judul tes',
+        price: '900',
+        category: 'Lain-Lain',
       }),
     );
     expect(await screen.findByText('Bogor, Jawa Barat')).toBeInTheDocument();

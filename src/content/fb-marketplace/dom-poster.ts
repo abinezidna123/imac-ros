@@ -326,8 +326,8 @@ async function fillLocationPrerequisites(
   const filled: FilledPrerequisite[] = [];
   const optionDelay = Math.min(Math.max(action.maxDelayMs ?? 0, 0), 400);
 
-  const titleValue = action.title?.trim() || 'Cek Lokasi';
-  const priceValue = action.price?.replace(/[^\d]/g, '') || '1000';
+  const titleValue = action.title?.trim() || 'judul tes';
+  const priceValue = action.price?.replace(/[^\d]/g, '') || '900';
 
   const titleEl = findFieldByLabels(
     doc,
@@ -354,6 +354,7 @@ async function fillLocationPrerequisites(
   const categoryLabels = prioritizeLabels(FIELD_LABELS.category, languageHint);
   const categoryTargets = [
     action.category?.trim(),
+    'Lain-Lain',
     'Lain-lain',
     'Lainnya',
     'Other',

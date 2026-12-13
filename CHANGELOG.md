@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.6] — 2026-12-13
+
+### Changed
+- **Location scrape auto-fills the form with short probe values** (`dom-poster.ts`, `FbVariationPanel.tsx`): on the create page the extension now fills empty **Judul** with `judul tes`, **Harga** with `900`, and **Kategori** with `Lain-Lain` so FB renders the Location field, then scrapes the keyword and clears the temporary values again. The Generator no longer sends its long title/price as probe context.
+- Tests cover the short defaults and form restoration.
+
+---
+
 ## [0.1.5] — 2026-12-13
 
 ### Fixed

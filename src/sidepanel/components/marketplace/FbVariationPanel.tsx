@@ -191,13 +191,12 @@ export function FbVariationPanel({
     }
     setIsScraping(true);
     try {
-      const probeTitle =
-        parseVariationLines(titlePatterns)[0]?.replace(/\{[a-z]+\}/gi, '').trim() ||
-        undefined;
+      // Short throwaway values let FB reveal the Location field; the scrape
+      // clears them again afterwards.
       const raw = await onSearchLocations(keyword, {
-        title: probeTitle,
-        price: price.trim() || undefined,
-        category: category.trim() || undefined,
+        title: 'judul tes',
+        price: '900',
+        category: 'Lain-Lain',
       });
       const filtered = filterLocationsByQuery(raw, keyword);
       if (filtered.length === 0) {
@@ -680,10 +679,12 @@ export function FbVariationPanel({
           </button>
         </div>
         <p className="text-[10.5px] text-slate-500 dark:text-zinc-500">
-          Membuka halaman Buat Listing Marketplace di tab aktif, lalu mengetik kata kunci di kolom
-          Lokasi. FB baru menampilkan kolom Lokasi setelah Judul, Harga, dan Kategori terisi, jadi
-          kolom yang masih kosong diisi sementara dengan nilai contoh lalu dikosongkan lagi setelah
-          scraper selesai — isian yang sudah kamu ketik tidak diubah.
+          Membuka halaman Buat Listing Marketplace di tab aktif, mengisi otomatis Judul{' '}
+          <span className="font-mono">judul tes</span>, Harga{' '}
+          <span className="font-mono">900</span>, dan Kategori{' '}
+          <span className="font-mono">Lain-Lain</span> bila masih kosong (FB baru menampilkan kolom
+          Lokasi setelah ketiganya terisi), lalu mengetik kata kunci. Setelah selesai, isian
+          sementara itu dikosongkan lagi — isian yang sudah kamu ketik sendiri tidak diubah.
         </p>
 
         {scrapedLocations.length > 0 && (
